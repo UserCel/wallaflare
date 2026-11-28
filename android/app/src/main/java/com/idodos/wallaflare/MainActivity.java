@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.widget.Toast;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
 import java.io.File;
@@ -406,6 +407,13 @@ public class MainActivity extends BridgeActivity {
         }
 
         handleIncomingIntents(getIntent());
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleNativeBackPress();
+            }
+        });
     }
 
     @Override
@@ -509,8 +517,13 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    @SuppressWarnings("deprecation")
     @Override
     public void onBackPressed() {
+        handleNativeBackPress();
+    }
+
+    private void handleNativeBackPress() {
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().evaluateJavascript(
                 "(function() { if (window.handleAndroidBackButton) { return window.handleAndroidBackButton(); } return false; })()",
@@ -529,7 +542,7 @@ public class MainActivity extends BridgeActivity {
                 }
             );
         } else {
-            super.onBackPressed();
+            finish();
         }
     }
 
