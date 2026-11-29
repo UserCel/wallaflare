@@ -233,6 +233,53 @@ export async function handleIngestText(e?: Event): Promise<void> {
       w.openReader(item.id);
     }
   } catch (err: any) {
+    const w = typeof window !== "undefined" ? (window as any) : {};
+    if (typeof w.enqueueMutation === "function") {
+      const localId = -Date.now();
+      const nowIso = new Date().toISOString();
+      const tagList = tags
+        ? tags.split(",").map((t: string) => t.trim()).filter(Boolean).map((t: string) => ({ label: t, slug: t.toLowerCase() }))
+        : [];
+      const localEntry = {
+        id: localId,
+        title,
+        content: `<p>${content.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>")}</p>`,
+        text: content,
+        author: author || "",
+        tags: tagList,
+        url: url || `wallaflare://note/${Math.abs(localId)}`,
+        domain_name: "direct-input",
+        preview_picture: previewPicture || "",
+        published_at: publishedAt || null,
+        reading_time: Math.max(1, Math.round(content.split(/\s+/).length / 200)),
+        is_archived: 0,
+        is_starred: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+        annotations: [],
+      };
+      if (Array.isArray(w.allEntries)) {
+        w.allEntries.unshift(localEntry);
+      }
+      if (typeof w.syncLocalEntriesCache === "function") {
+        w.syncLocalEntriesCache(w.allEntries, w.cachedGlobalTags, w.serverLibraryCounts);
+      }
+      if (typeof w.updateCounts === "function") w.updateCounts();
+      if (typeof w.filterArticles === "function") w.filterArticles();
+      w.enqueueMutation("create_text", {
+        localId,
+        title,
+        content,
+        author,
+        tags,
+        url,
+        preview_picture: previewPicture,
+        published_at: publishedAt || undefined,
+      });
+      closeModal("addTextModal");
+      showToast("Offline — note saved locally & queued to sync");
+      return;
+    }
     showToast("Failed to save custom text: " + (err?.message || "Unknown error"), true);
   } finally {
     if (btn) btn.disabled = false;

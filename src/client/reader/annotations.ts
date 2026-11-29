@@ -382,19 +382,31 @@ export function closeHighlightPopover(): void {
 }
 
 export function saveAnnotationQuoteDebounced(ann: any): void {
-  if (!ann || !ann.id || String(ann.id).startsWith("tmp_")) return;
+  if (!ann || !ann.id) return;
   if (saveQuoteDebounceTimer) clearTimeout(saveQuoteDebounceTimer);
   saveQuoteDebounceTimer = setTimeout(() => {
     const w = typeof window !== "undefined" ? (window as any) : {};
+    const patchBody = { quote: ann.quote, target: ann.target };
+    if (String(ann.id).startsWith("tmp_")) {
+      if (typeof w.enqueueMutation === "function") {
+        w.enqueueMutation("patch_annotation", { id: ann.id, patch: patchBody });
+      }
+      return;
+    }
     const authFetch = w.authFetch || fetch;
     authFetch("/api/annotations/" + ann.id + ".json", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        quote: ann.quote,
-        target: ann.target
+      body: JSON.stringify(patchBody)
+    })
+      .then((res: any) => {
+        if (!res || !res.ok) throw new Error("HTTP " + (res?.status || 0));
       })
-    }).catch((e: any) => console.error("[Annotations] Failed to patch adjusted selection:", e));
+      .catch(() => {
+        if (typeof w.enqueueMutation === "function") {
+          w.enqueueMutation("patch_annotation", { id: ann.id, patch: patchBody });
+        }
+      });
   }, 350);
 }
 
@@ -635,17 +647,25 @@ export async function changePopoverHighlightColor(color: string): Promise<void> 
         targetAnnId = saved.id;
       }
     }
+    if (String(targetAnnId).startsWith("tmp_") && typeof w.enqueueMutation === "function") {
+      w.enqueueMutation("patch_annotation", { id: targetAnnId, patch: { color } });
+      clearPendingAnnotationMutation(targetAnnId, mutSeq);
+      return;
+    }
     const authFetch = w.authFetch || fetch;
     const res = await authFetch("/api/annotations/" + targetAnnId + ".json", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ color })
     });
-    const savedPatch = res && typeof res.json === "function" ? await res.json().catch(() => null) : null;
+    if (!res || !res.ok) throw new Error("HTTP " + (res?.status || 0));
+    const savedPatch = typeof res.json === "function" ? await res.json().catch(() => null) : null;
     markPendingAnnotationCommitted(targetAnnId, mutSeq, savedPatch?.updated_at);
   } catch (e) {
     clearPendingAnnotationMutation(targetAnnId, mutSeq);
-    console.error("[Annotations] Failed to patch annotation color:", e);
+    if (typeof w.enqueueMutation === "function") {
+      w.enqueueMutation("patch_annotation", { id: targetAnnId, patch: { color } });
+    }
   }
 }
 
@@ -679,11 +699,23 @@ export async function deletePopoverHighlight(): Promise<void> {
     } catch (e) {}
   }
 
+  if (realId && String(realId).startsWith("tmp_")) {
+    if (typeof w.enqueueMutation === "function") {
+      w.enqueueMutation("delete_annotation", { id: realId });
+    }
+    return;
+  }
+
   if (realId && !String(realId).startsWith("tmp_") && Number(realId) < 1000000000000) {
     try {
       const authFetch = w.authFetch || fetch;
-      await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
-    } catch (e) {}
+      const res = await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
+      if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
+    } catch (e) {
+      if (typeof w.enqueueMutation === "function") {
+        w.enqueueMutation("delete_annotation", { id: realId });
+      }
+    }
   }
 }
 
@@ -782,10 +814,21 @@ export function handleCreateHighlight(color: string = "yellow"): void {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ quote, color, text: "", target })
-  }).then((res: any) => res.json()).then((saved: any) => {
-    reconcileCreatedAnnotation(tempId, newAnn, saved, item.id);
-    return saved;
-  }).catch(() => null);
+  })
+    .then((res: any) => {
+      if (!res || !res.ok) throw new Error("HTTP " + (res?.status || 0));
+      return res.json();
+    })
+    .then((saved: any) => {
+      reconcileCreatedAnnotation(tempId, newAnn, saved, item.id);
+      return saved;
+    })
+    .catch(() => {
+      if (typeof w.enqueueMutation === "function") {
+        w.enqueueMutation("create_annotation", { entryId: item.id, tempId, quote, color, text: "", target });
+      }
+      return null;
+    });
 
   newAnn._createPromise = createPromise;
 }
@@ -904,11 +947,22 @@ export async function handleSaveAnnotationNoteForm(e: Event): Promise<void> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ quote, color, text, target })
-    }).then((res: any) => res.json()).then((saved: any) => {
-      reconcileCreatedAnnotation(tempId, newAnn, saved, item.id);
-      renderModalHighlightsList();
-      return saved;
-    }).catch(() => null);
+    })
+      .then((res: any) => {
+        if (!res || !res.ok) throw new Error("HTTP " + (res?.status || 0));
+        return res.json();
+      })
+      .then((saved: any) => {
+        reconcileCreatedAnnotation(tempId, newAnn, saved, item.id);
+        renderModalHighlightsList();
+        return saved;
+      })
+      .catch(() => {
+        if (typeof w.enqueueMutation === "function") {
+          w.enqueueMutation("create_annotation", { entryId: item.id, tempId, quote, color, text, target });
+        }
+        return null;
+      });
     return;
   }
 
@@ -956,17 +1010,25 @@ export async function handleSaveAnnotationNoteForm(e: Event): Promise<void> {
           targetAnnId = saved.id;
         }
       }
+      if (String(targetAnnId).startsWith("tmp_") && typeof w.enqueueMutation === "function") {
+        w.enqueueMutation("patch_annotation", { id: targetAnnId, patch: patchBody });
+        clearPendingAnnotationMutation(targetAnnId, mutSeq);
+        return;
+      }
       const authFetch = w.authFetch || fetch;
       const res = await authFetch("/api/annotations/" + targetAnnId + ".json", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patchBody)
       });
-      const savedPatch = res && typeof res.json === "function" ? await res.json().catch(() => null) : null;
+      if (!res || !res.ok) throw new Error("HTTP " + (res?.status || 0));
+      const savedPatch = typeof res.json === "function" ? await res.json().catch(() => null) : null;
       markPendingAnnotationCommitted(targetAnnId, mutSeq, savedPatch?.updated_at);
     } catch (e) {
       clearPendingAnnotationMutation(targetAnnId, mutSeq);
-      console.error("[Annotations] Failed to patch annotation note:", e);
+      if (typeof w.enqueueMutation === "function") {
+        w.enqueueMutation("patch_annotation", { id: targetAnnId, patch: patchBody });
+      }
     }
   }
 }

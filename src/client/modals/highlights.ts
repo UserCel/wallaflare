@@ -220,11 +220,23 @@ export async function deleteModalAnnotation(annId: number | string, articleId: n
     } catch (e) {}
   }
 
+  if (realId && String(realId).startsWith("tmp_")) {
+    if (typeof w.enqueueMutation === "function") {
+      w.enqueueMutation("delete_annotation", { id: realId });
+    }
+    return;
+  }
+
   if (realId && !String(realId).startsWith("tmp_") && Number(realId) < 1000000000000) {
     try {
       const authFetch = w.authFetch || fetch;
-      await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
-    } catch (e) {}
+      const res = await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
+      if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
+    } catch (e) {
+      if (typeof w.enqueueMutation === "function") {
+        w.enqueueMutation("delete_annotation", { id: realId });
+      }
+    }
   }
 }
 

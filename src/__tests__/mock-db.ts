@@ -381,10 +381,19 @@ export function createMockD1Database() {
             const id = Number(boundParams[boundParams.length - 1]);
             const found = annotations.find(a => a.id === id);
             if (found) {
-              if (boundParams[0] !== undefined) found.text = String(boundParams[0]);
-              if (boundParams[1] !== undefined) found.color = String(boundParams[1]);
-              if (boundParams[2] !== undefined) found.target = boundParams[2] ? String(boundParams[2]) : null;
-              found.updated_at = String(boundParams[3]);
+              if (query.includes('quote = ?, text = ?, color = ?')) {
+                if (boundParams[0] !== undefined) found.quote = String(boundParams[0]);
+                if (boundParams[1] !== undefined) found.text = String(boundParams[1]);
+                if (boundParams[2] !== undefined) found.color = String(boundParams[2]);
+                if (boundParams[3] !== undefined) found.ranges = String(boundParams[3]);
+                if (boundParams[4] !== undefined) found.target = boundParams[4] ? String(boundParams[4]) : null;
+                found.updated_at = String(boundParams[5]);
+              } else {
+                if (boundParams[0] !== undefined) found.text = String(boundParams[0]);
+                if (boundParams[1] !== undefined) found.color = String(boundParams[1]);
+                if (boundParams[2] !== undefined) found.target = boundParams[2] ? String(boundParams[2]) : null;
+                found.updated_at = String(boundParams[3]);
+              }
             }
             return { meta: { changes: 1 } };
           }

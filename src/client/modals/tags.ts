@@ -436,11 +436,18 @@ export async function deleteGlobalTag(tagSlugOrLabel: string): Promise<void> {
   showToast("Tag #" + label + " deleted");
 
   try {
+    const w = typeof window !== "undefined" ? (window as any) : {};
     const authFetch = w.authFetch || fetch;
-    await authFetch("/api/tags/" + encodeURIComponent(tagSlugOrLabel) + ".json", {
+    const res = await authFetch("/api/tags/" + encodeURIComponent(tagSlugOrLabel) + ".json", {
       method: "DELETE"
     });
-  } catch (e) {}
+    if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
+  } catch (e) {
+    const w = typeof window !== "undefined" ? (window as any) : {};
+    if (typeof w.enqueueMutation === "function") {
+      w.enqueueMutation("delete_global_tag", { idOrSlug: tagSlugOrLabel });
+    }
+  }
 }
 
 export async function submitCreateGlobalTag(): Promise<void> {
@@ -469,19 +476,23 @@ export async function submitCreateGlobalTag(): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ label: val })
     });
-    if (res.ok) {
-      const created = await res.json();
-      cached = getCachedGlobalTags() || [];
-      const idx = cached.findIndex(
-        (t) => t.slug === created.slug || t.label.toLowerCase() === created.label.toLowerCase()
-      );
-      if (idx >= 0) cached[idx] = created;
-      else cached.push(created);
-      setCachedGlobalTags(cached);
-    }
+    if (!res || !res.ok) throw new Error("HTTP " + (res?.status || 0));
+    const created = await res.json();
+    cached = getCachedGlobalTags() || [];
+    const idx = cached.findIndex(
+      (t) => t.slug === created.slug || t.label.toLowerCase() === created.label.toLowerCase()
+    );
+    if (idx >= 0) cached[idx] = created;
+    else cached.push(created);
+    setCachedGlobalTags(cached);
     await loadGlobalTags();
     renderGlobalTagManagerUI();
-  } catch (e) {}
+  } catch (e) {
+    const w = typeof window !== "undefined" ? (window as any) : {};
+    if (typeof w.enqueueMutation === "function") {
+      w.enqueueMutation("create_global_tag", { label: val });
+    }
+  }
 }
 
 export async function cleanupUnusedTags(): Promise<void> {
@@ -529,7 +540,15 @@ export async function cleanupUnusedTags(): Promise<void> {
   for (const t of unusedList) {
     const idOrSlug = t.id || t.slug || t.label;
     if (idOrSlug) {
-      authFetch("/api/tags/" + encodeURIComponent(idOrSlug) + ".json", { method: "DELETE" }).catch(() => {});
+      authFetch("/api/tags/" + encodeURIComponent(idOrSlug) + ".json", { method: "DELETE" })
+        .then((res: any) => {
+          if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
+        })
+        .catch(() => {
+          if (typeof w.enqueueMutation === "function") {
+            w.enqueueMutation("delete_global_tag", { idOrSlug });
+          }
+        });
     }
   }
 }

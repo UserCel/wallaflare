@@ -1,4 +1,5 @@
 import { authFetch } from "../sync/api";
+import { deleteEntryFromIndexedDB, upsertEntriesToIndexedDB } from "./db";
 
 export const OUTBOX_STORAGE_KEY = "wf_pending_mutations";
 export const DEAD_LETTER_STORAGE_KEY = "wf_dead_letter_mutations";
@@ -39,6 +40,19 @@ export function enqueueMutation(action: string, payload: any): any {
   let mutations = getPendingMutations();
   if (action === "set_reading_progress" && payload?.id) {
     mutations = mutations.filter(m => !(m.action === "set_reading_progress" && m.payload?.id === payload.id));
+  }
+  if (action === "delete_annotation" && payload?.id && String(payload.id).startsWith("tmp_")) {
+    const hadPendingCreate = mutations.some(
+      m => m.action === "create_annotation" && String(m.payload?.tempId) === String(payload.id)
+    );
+    if (hadPendingCreate) {
+      mutations = mutations.filter(m =>
+        !(m.action === "create_annotation" && String(m.payload?.tempId) === String(payload.id)) &&
+        !(m.action === "patch_annotation" && String(m.payload?.id) === String(payload.id))
+      );
+      savePendingMutations(mutations);
+      return null;
+    }
   }
   const mutation = {
     id: "mut_" + Date.now() + "_" + Math.random().toString(36).substr(2, 6),
@@ -146,6 +160,106 @@ export async function processOutboxMutations(): Promise<void> {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ url: mut.payload.url, title: mut.payload.title })
+          });
+          handleResponseStatus(res);
+        } else if (mut.action === "create_text") {
+          const res = await authFetch("/api/entries.json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: mut.payload.title,
+              content: mut.payload.content,
+              author: mut.payload.author,
+              tags: mut.payload.tags,
+              url: mut.payload.url,
+              preview_picture: mut.payload.preview_picture,
+              published_at: mut.payload.published_at,
+            })
+          });
+          handleResponseStatus(res);
+          if (res.ok) {
+            const saved = await res.json().catch(() => null);
+            if (saved && saved.id) {
+              const w = typeof window !== "undefined" ? (window as any) : {};
+              if (Array.isArray(w.allEntries) && mut.payload.localId !== undefined) {
+                const idx = w.allEntries.findIndex((e: any) => e && e.id === mut.payload.localId);
+                if (idx >= 0) w.allEntries[idx] = saved;
+                else w.allEntries.unshift(saved);
+              }
+              if (mut.payload.localId !== undefined) {
+                await deleteEntryFromIndexedDB(mut.payload.localId);
+              }
+              await upsertEntriesToIndexedDB([saved]);
+              if (typeof w.syncLocalEntriesCache === "function") {
+                w.syncLocalEntriesCache(w.allEntries, w.cachedGlobalTags, w.serverLibraryCounts);
+              }
+            }
+          }
+        } else if (mut.action === "create_annotation") {
+          const res = await authFetch("/api/annotations/" + mut.payload.entryId + ".json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              quote: mut.payload.quote,
+              color: mut.payload.color,
+              text: mut.payload.text || "",
+              target: mut.payload.target,
+            })
+          });
+          handleResponseStatus(res);
+          if (res.ok) {
+            const saved = await res.json().catch(() => null);
+            if (saved && saved.id && mut.payload.tempId) {
+              // Rewrite any queued patch/delete referencing the temporary annotation ID
+              const rewritten = getPendingMutations().map(m => {
+                if ((m.action === "patch_annotation" || m.action === "delete_annotation") && String(m.payload?.id) === String(mut.payload.tempId)) {
+                  return { ...m, payload: { ...m.payload, id: saved.id } };
+                }
+                return m;
+              });
+              savePendingMutations(rewritten);
+              const w = typeof window !== "undefined" ? (window as any) : {};
+              if (Array.isArray(w.allEntries)) {
+                const entry = w.allEntries.find((e: any) => e && e.id === mut.payload.entryId);
+                if (entry && Array.isArray(entry.annotations)) {
+                  const ann = entry.annotations.find((a: any) => String(a.id) === String(mut.payload.tempId));
+                  if (ann) ann.id = saved.id;
+                }
+                if (typeof w.syncLocalEntriesCache === "function") {
+                  w.syncLocalEntriesCache(w.allEntries, w.cachedGlobalTags, w.serverLibraryCounts);
+                }
+              }
+            }
+          }
+        } else if (mut.action === "patch_annotation") {
+          const res = await authFetch("/api/annotations/" + mut.payload.id + ".json", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(mut.payload.patch || {})
+          });
+          handleResponseStatus(res);
+        } else if (mut.action === "delete_annotation") {
+          const res = await authFetch("/api/annotations/" + mut.payload.id + ".json", {
+            method: "DELETE"
+          });
+          handleResponseStatus(res);
+        } else if (mut.action === "create_global_tag") {
+          const res = await authFetch("/api/tags.json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ label: mut.payload.label })
+          });
+          handleResponseStatus(res);
+        } else if (mut.action === "rename_global_tag") {
+          const res = await authFetch("/api/tags/" + encodeURIComponent(mut.payload.oldTag) + ".json", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ label: mut.payload.newTag })
+          });
+          handleResponseStatus(res);
+        } else if (mut.action === "delete_global_tag") {
+          const res = await authFetch("/api/tags/" + encodeURIComponent(mut.payload.idOrSlug) + ".json", {
+            method: "DELETE"
           });
           handleResponseStatus(res);
         } else if (mut.action === "add_tag") {
