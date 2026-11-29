@@ -44,6 +44,8 @@ import {
   deduplicateEntries,
   clearIndexedDB,
   saveEntriesToIndexedDB,
+  getEntryFromIndexedDB,
+  upsertEntriesToIndexedDB,
   deleteEntryFromIndexedDB,
   loadEntriesFromIndexedDB
 } from './storage/db';
@@ -1639,9 +1641,13 @@ import {
                 }
               }
             }
-            // Self-heal legacy wf_cached_articles entries that had content/text stripped without an excerpt
-            if (allEntries.length > 0 && allEntries.some(e => e && !e.content && !e.text && !e.excerpt) && !(window as any)._wfExcerptBackfillDone) {
-              (window as any)._wfExcerptBackfillDone = true;
+            // Self-heal stale wf_cached_articles or missing IndexedDB article bodies (one-time backfill)
+            await hydrateEntriesFromIndexedDB();
+            const needsExcerptBackfill = allEntries.length > 0 && allEntries.some(e => e && !e.content && !e.text && !e.excerpt) && !(window as any)._wfExcerptBackfillDone;
+            const needsOfflineBodyBackfill = allEntries.length > 0 && allEntries.some(e => e && !e.content) && !(window as any)._wfOfflineBodyBackfillDone;
+            if (needsExcerptBackfill || needsOfflineBodyBackfill) {
+              if (needsExcerptBackfill) (window as any)._wfExcerptBackfillDone = true;
+              if (needsOfflineBodyBackfill) (window as any)._wfOfflineBodyBackfillDone = true;
               currentSyncRev = 0;
               isLoadingArticles = false;
               loadArticles(true, true);
@@ -1759,8 +1765,8 @@ import {
             }
           }
 
-          // Background auto-download remaining pages if whole library is not yet cached locally
-          if (totalArticlesPages > 1 && allEntries.length < totalArticlesCount) {
+          // Background auto-download remaining pages if whole library or article bodies are not yet cached locally
+          if (totalArticlesPages > 1 && (allEntries.length < totalArticlesCount || allEntries.some(e => e && !e.content))) {
             downloadRemainingLibraryInBackground(totalArticlesPages, totalArticlesCount);
           }
         } else if (res.status !== 401) {
@@ -1797,8 +1803,8 @@ import {
 
       try {
         for (let p = 2; p <= totalPages; p++) {
-          // If all items already present in memory, skip
-          if (allEntries.length >= totalCount) break;
+          // If all items and their bodies are already present in memory, skip
+          if (allEntries.length >= totalCount && !allEntries.some(e => e && !e.content)) break;
 
           const res = await authFetch('/api/entries.json?page=' + p + '&perPage=50&sort=newest&_t=' + Date.now());
           if (!res.ok) break;
@@ -1807,10 +1813,13 @@ import {
           const items = Array.isArray(pageData) ? pageData : (pageData._embedded?.items || []);
           if (!Array.isArray(items) || items.length === 0) break;
 
-          const existingMap = new Map(allEntries.map(e => [e.id, e]));
+          const existingMap = new Map(allEntries.map((e, idx) => [e.id, idx]));
           for (const item of items) {
-            if (!existingMap.has(item.id)) {
+            const existingIdx = existingMap.get(item.id);
+            if (existingIdx === undefined) {
               allEntries.push(item);
+            } else if (!allEntries[existingIdx]?.content && item.content) {
+              allEntries[existingIdx] = { ...allEntries[existingIdx], ...item };
             }
           }
 
@@ -1905,6 +1914,56 @@ import {
       }
     }
 
+    let idbHydrationPromise: Promise<boolean> | null = null;
+
+    function hydrateEntriesFromIndexedDB(): Promise<boolean> {
+      if (idbHydrationPromise) return idbHydrationPromise;
+      idbHydrationPromise = loadEntriesFromIndexedDB()
+        .then((idbEntries: any[]) => {
+          if (!Array.isArray(idbEntries) || idbEntries.length === 0) return false;
+          if (allEntries.length === 0) {
+            allEntries = sortEntriesLocally(idbEntries, currentSortOrder || 'newest');
+            syncLocalEntriesCache(allEntries, cachedGlobalTags, serverLibraryCounts);
+            updateCounts();
+            filterArticles();
+            return true;
+          }
+          const idbMap = new Map(idbEntries.map((item: any) => [item.id, item]));
+          let mergedContent = false;
+          let filledExcerpts = false;
+          allEntries = allEntries.map((item: any) => {
+            if (!item) return item;
+            const full = idbMap.get(item.id);
+            if (!full) return item;
+            const nextExcerpt = (!item.excerpt && (full.content || full.text || full.excerpt))
+              ? extractPlainExcerpt(full, 200, false)
+              : item.excerpt;
+            if (nextExcerpt && !item.excerpt) filledExcerpts = true;
+            if ((!item.content && full.content) || (!item.text && full.text) || nextExcerpt !== item.excerpt) {
+              mergedContent = true;
+              return {
+                ...item,
+                ...full,
+                content: item.content || full.content,
+                text: item.text || full.text,
+                excerpt: nextExcerpt || item.excerpt,
+              };
+            }
+            return item;
+          });
+          if (filledExcerpts) {
+            syncLocalEntriesCache(allEntries, cachedGlobalTags, serverLibraryCounts);
+            filterArticles();
+          }
+          return mergedContent;
+        })
+        .catch(() => false)
+        .finally(() => {
+          idbHydrationPromise = null;
+        });
+      return idbHydrationPromise;
+    }
+
     function renderFromInstantLocalCache() {
       if (document.documentElement.classList.contains('wf-needs-auth')) {
         return;
@@ -1915,29 +1974,9 @@ import {
           const parsed = JSON.parse(fastArticles);
           if (Array.isArray(parsed) && parsed.length > 0 && allEntries.length === 0) {
             allEntries = sortEntriesLocally(parsed, currentSortOrder || 'newest');
-            const missingPreviews = allEntries.some((e: any) => e && !e.excerpt && !e.text && !e.content);
-            if (missingPreviews) {
-              loadEntriesFromIndexedDB().then((idbEntries: any[]) => {
-                if (Array.isArray(idbEntries) && idbEntries.length > 0) {
-                  const idbMap = new Map(idbEntries.map((item: any) => [item.id, item]));
-                  let updated = false;
-                  allEntries = allEntries.map((item: any) => {
-                    const full = idbMap.get(item.id);
-                    if (full && (full.content || full.text || full.excerpt)) {
-                      updated = true;
-                      return { ...item, ...full, excerpt: extractPlainExcerpt(full, 200, false) };
-                    }
-                    return item;
-                  });
-                  if (updated) {
-                    syncLocalEntriesCache(allEntries, cachedGlobalTags, serverLibraryCounts);
-                    filterArticles();
-                  }
-                }
-              }).catch(() => {});
-            }
           }
         }
+        void hydrateEntriesFromIndexedDB();
         const fastTags = localStorage.getItem('wf_cached_tags');
         if (fastTags) {
           const parsedTags = JSON.parse(fastTags);
@@ -2379,6 +2418,16 @@ import {
       let item = allEntries.find(e => e.id === id);
 
       if (!item || !item.content) {
+        const cachedItem = await getEntryFromIndexedDB(id);
+        if (cachedItem && cachedItem.content) {
+          const idx = allEntries.findIndex(e => e.id === id);
+          item = idx >= 0 ? { ...allEntries[idx], ...cachedItem } : cachedItem;
+          if (idx >= 0) allEntries[idx] = item;
+          else allEntries.unshift(item);
+        }
+      }
+
+      if (!item || !item.content) {
         try {
           const res = await authFetch('/api/entries/' + id + '.json');
           if (res.ok) {
@@ -2387,6 +2436,7 @@ import {
             if (idx >= 0) allEntries[idx] = fetched;
             else allEntries.unshift(fetched);
             item = fetched;
+            upsertEntriesToIndexedDB([fetched]);
           } else if (res.status === 404) {
             // Article was deleted on server: prune from local cache and close reader
             allEntries = allEntries.filter(e => e.id !== id);
@@ -3900,9 +3950,13 @@ import {
     }
 
     
-    // Offline DB placeholder
-    function saveArticlesToOfflineDb() {}
-    function getArticlesFromOfflineDb() { return []; }
+    // Offline IndexedDB persistence bridge
+    function saveArticlesToOfflineDb(entries?: any[]) {
+      return upsertEntriesToIndexedDB(entries || []);
+    }
+    function getArticlesFromOfflineDb() {
+      return loadEntriesFromIndexedDB();
+    }
     // Pull to Refresh Implementation
     let touchStartY = 0;
     let isPulling = false;

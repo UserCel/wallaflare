@@ -72,6 +72,48 @@ export async function saveEntriesToIndexedDB(entries: any[]): Promise<void> {
   }
 }
 
+export async function getEntryFromIndexedDB(id: number | string): Promise<any | null> {
+  try {
+    const db = await openIndexedDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_ENTRIES, "readonly");
+      const store = tx.objectStore(STORE_ENTRIES);
+      const req = store.get(id);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function upsertEntriesToIndexedDB(entries: any[]): Promise<void> {
+  if (!Array.isArray(entries) || entries.length === 0) return;
+  try {
+    const db = await openIndexedDB();
+    if (!db) return;
+    const tx = db.transaction(STORE_ENTRIES, "readwrite");
+    const store = tx.objectStore(STORE_ENTRIES);
+    for (const item of entries) {
+      if (!item || !item.id) continue;
+      const getReq = store.get(item.id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result;
+        store.put({
+          ...(existing || {}),
+          ...item,
+          content: item.content || existing?.content,
+          text: item.text || existing?.text,
+        });
+      };
+    }
+    await awaitTx(tx);
+  } catch (err) {
+    console.warn("Failed upserting to IndexedDB:", err);
+  }
+}
+
 export async function deleteEntryFromIndexedDB(id: number | string): Promise<void> {
   try {
     const db = await openIndexedDB();
@@ -105,6 +147,8 @@ if (typeof window !== "undefined") {
   w.deduplicateEntries = deduplicateEntries;
   w.clearIndexedDB = clearIndexedDB;
   w.saveEntriesToIndexedDB = saveEntriesToIndexedDB;
+  w.getEntryFromIndexedDB = getEntryFromIndexedDB;
+  w.upsertEntriesToIndexedDB = upsertEntriesToIndexedDB;
   w.deleteEntryFromIndexedDB = deleteEntryFromIndexedDB;
   w.loadEntriesFromIndexedDB = loadEntriesFromIndexedDB;
 }

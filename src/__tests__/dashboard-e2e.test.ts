@@ -1215,4 +1215,113 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
     expect(testResult.articleStillOpenAfterBack2).toBe(true);
     expect(testResult.readerClosedFinal).toBe(true);
   });
+
+  it("persists full article bodies in IndexedDB across reloads, backfills legacy cache once, and opens offline with zero network calls", async () => {
+    const port = (server.address() as any).port;
+    const baseUrl = `http://127.0.0.1:${port}/`;
+    const offlinePage = await browser.newPage();
+
+    let serverDown = false;
+    const apiRequests: string[] = [];
+
+    await offlinePage.setRequestInterception(true);
+    offlinePage.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(baseUrl + "api/")) {
+        apiRequests.push(url);
+        if (serverDown) {
+          return req.abort("failed");
+        }
+        if (url.includes("/api/sync.json")) {
+          if (url.includes("since_rev=")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ up_to_date: true, sync_rev: 5, counts: { unread: 1, archive: 0, starred: 0, total: 1 } }),
+            });
+          }
+          // Full sync (one-time backfill) returns full article content
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              up_to_date: false,
+              sync_rev: 5,
+              total: 1,
+              pages: 1,
+              counts: { unread: 1, archive: 0, starred: 0, total: 1 },
+              entries: [
+                {
+                  id: 777,
+                  title: "IndexedDB Offline Article",
+                  url: "https://example.com/offline-777",
+                  domain_name: "example.com",
+                  content: "<p>Persisted offline paragraph from IndexedDB</p>",
+                  reading_time: 2,
+                  is_archived: 0,
+                  is_starred: 0,
+                  created_at: "2026-11-28T10:00:00Z",
+                },
+              ],
+            }),
+          });
+        }
+        return req.respond({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Not mocked" }) });
+      }
+      return req.continue();
+    });
+
+    // Seed legacy localStorage metadata (no content, no IndexedDB entry) before loading
+    await offlinePage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await offlinePage.evaluate(() => {
+      localStorage.setItem("wf_auth_token", "tok_e2e_offline");
+      localStorage.setItem("wf_sync_rev", "5");
+      localStorage.setItem("wf_cached_articles", JSON.stringify([
+        {
+          id: 777,
+          title: "IndexedDB Offline Article",
+          excerpt: "Persisted offline paragraph",
+          is_archived: 0,
+          is_starred: 0,
+          reading_time: 2,
+          created_at: "2026-11-28T10:00:00Z",
+        },
+      ]));
+    });
+
+    await offlinePage.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 200));
+
+    // Verify 1: First load saw up_to_date: true with missing body, so it ran the one-time backfill (without since_rev=)
+    expect(apiRequests.some((u) => u.includes("/api/sync.json") && u.includes("since_rev=5"))).toBe(true);
+    expect(apiRequests.some((u) => u.includes("/api/sync.json") && !u.includes("since_rev="))).toBe(true);
+
+    // Verify 2: IndexedDB now holds the full body
+    const storedBody = await offlinePage.evaluate(async () => {
+      const entry = await (window as any).getEntryFromIndexedDB(777);
+      return entry?.content || null;
+    });
+    expect(storedBody).toBe("<p>Persisted offline paragraph from IndexedDB</p>");
+
+    // Verify 3: Simulate going completely offline, reload the app (new session!), and open article #777
+    serverDown = true;
+    apiRequests.length = 0;
+    await offlinePage.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+
+    const entryFetchBeforeOpen = apiRequests.filter((u) => u.includes("/api/entries/777"));
+    expect(entryFetchBeforeOpen).toEqual([]);
+
+    await offlinePage.evaluate(async () => {
+      await (window as any).openReader(777, false);
+    });
+
+    // Opened offline from IndexedDB with zero /api/entries/777 network requests!
+    const entryFetchAfterOpen = apiRequests.filter((u) => u.includes("/api/entries/777"));
+    expect(entryFetchAfterOpen).toEqual([]);
+    const readerHtml = await offlinePage.evaluate(() => document.getElementById("readerBody")?.innerHTML || "");
+    expect(readerHtml).toContain("Persisted offline paragraph from IndexedDB");
+
+    await offlinePage.close();
+  });
 });
