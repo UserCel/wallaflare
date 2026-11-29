@@ -21,6 +21,8 @@ let activeSettingsTab = "appearance";
 let lastDataTabSyncTime = 0;
 let lastCookiesTabFetchTime = 0;
 let lastTagsTabFetchTime = 0;
+let lastFeedTokenFetchTime = 0;
+let lastTokensTabFetchTime = 0;
 
 export function updateSettingsStats(): void {
   const localEl = document.getElementById("statsLocalArticles");
@@ -141,7 +143,7 @@ export function formatTokenTimestamp(isoStr: string | null): string {
   });
 }
 
-export async function populateServerConfigInputs(): Promise<void> {
+export async function populateServerConfigInputs(fetchFeedToken: boolean = false): Promise<void> {
   let savedServerUrl = localStorage.getItem("wf_server_url") || "";
   let savedAuthToken = localStorage.getItem("wf_auth_token") || "";
 
@@ -208,37 +210,39 @@ export async function populateServerConfigInputs(): Promise<void> {
     rssArchiveEl.removeAttribute("data-full-url");
   }
 
-  // Fetch and populate active dedicated feed token from Cloudflare D1
-  try {
-    const { ok, data: feedRes } = await apiJson("/api/feed-token");
-    if (ok && feedRes?.success && feedRes.feed_token) {
-      const feedToken = feedRes.feed_token;
-      const feedTokenEl = document.getElementById("activeFeedTokenDisplay");
-      if (feedTokenEl) {
-        feedTokenEl.textContent = feedToken;
+  // Fetch and populate active dedicated feed token from Cloudflare D1 only when requested
+  if (fetchFeedToken) {
+    try {
+      const { ok, data: feedRes } = await apiJson("/api/feed-token");
+      if (ok && feedRes?.success && feedRes.feed_token) {
+        const feedToken = feedRes.feed_token;
+        const feedTokenEl = document.getElementById("activeFeedTokenDisplay");
+        if (feedTokenEl) {
+          feedTokenEl.textContent = feedToken;
+        }
+        if (opdsAuthUrlEl) {
+          opdsAuthUrlEl.textContent = feedRes.opds_url || `${effectiveServerUrl}/opds?token=${feedToken}`;
+        }
+        if (rssUnreadEl) {
+          rssUnreadEl.textContent = feedRes.rss_urls?.unread || `${effectiveServerUrl}/feed/unread?token=${feedToken}`;
+        }
+        if (rssStarredEl) {
+          rssStarredEl.textContent = feedRes.rss_urls?.starred || `${effectiveServerUrl}/feed/starred?token=${feedToken}`;
+        }
+        if (rssArchiveEl) {
+          rssArchiveEl.textContent = feedRes.rss_urls?.archive || `${effectiveServerUrl}/feed/archive?token=${feedToken}`;
+        }
+      } else {
+        const feedTokenEl = document.getElementById("activeFeedTokenDisplay");
+        if (feedTokenEl && feedTokenEl.textContent === "Loading...") {
+          feedTokenEl.textContent = "Error loading token";
+        }
       }
-      if (opdsAuthUrlEl) {
-        opdsAuthUrlEl.textContent = feedRes.opds_url || `${effectiveServerUrl}/opds?token=${feedToken}`;
-      }
-      if (rssUnreadEl) {
-        rssUnreadEl.textContent = feedRes.rss_urls?.unread || `${effectiveServerUrl}/feed/unread?token=${feedToken}`;
-      }
-      if (rssStarredEl) {
-        rssStarredEl.textContent = feedRes.rss_urls?.starred || `${effectiveServerUrl}/feed/starred?token=${feedToken}`;
-      }
-      if (rssArchiveEl) {
-        rssArchiveEl.textContent = feedRes.rss_urls?.archive || `${effectiveServerUrl}/feed/archive?token=${feedToken}`;
-      }
-    } else {
+    } catch (e) {
       const feedTokenEl = document.getElementById("activeFeedTokenDisplay");
       if (feedTokenEl && feedTokenEl.textContent === "Loading...") {
         feedTokenEl.textContent = "Error loading token";
       }
-    }
-  } catch (e) {
-    const feedTokenEl = document.getElementById("activeFeedTokenDisplay");
-    if (feedTokenEl && feedTokenEl.textContent === "Loading...") {
-      feedTokenEl.textContent = "Error loading token";
     }
   }
 
@@ -678,10 +682,9 @@ export function switchSettingsTab(tabName: string, activateMobile: boolean = tru
   updateSettingsStats();
 
   const now = Date.now();
-  populateServerConfigInputs();
-
   const w = typeof window !== "undefined" ? (window as any) : {};
   if (activeSettingsTab === "data") {
+    populateServerConfigInputs(false);
     if (now - lastDataTabSyncTime > 15000) {
       lastDataTabSyncTime = now;
       if (typeof w.loadArticles === "function") {
@@ -690,6 +693,10 @@ export function switchSettingsTab(tabName: string, activateMobile: boolean = tru
         }).catch(() => {});
       }
     }
+  } else if (activeSettingsTab === "integrations") {
+    const shouldFetchFeedToken = now - lastFeedTokenFetchTime > 15000;
+    if (shouldFetchFeedToken) lastFeedTokenFetchTime = now;
+    populateServerConfigInputs(shouldFetchFeedToken);
   } else if (activeSettingsTab === "cookies") {
     if (now - lastCookiesTabFetchTime > 15000) {
       lastCookiesTabFetchTime = now;
@@ -705,7 +712,10 @@ export function switchSettingsTab(tabName: string, activateMobile: boolean = tru
       }
     }
   } else if (activeSettingsTab === "security") {
-    loadPersonalTokens();
+    if (now - lastTokensTabFetchTime > 15000) {
+      lastTokensTabFetchTime = now;
+      loadPersonalTokens();
+    }
   }
 
   // Update nav buttons
@@ -856,7 +866,8 @@ export async function handleCustomizeFeedToken(): Promise<void> {
     const { ok, data: res } = await apiPost("/api/feed-token", { token });
     if (ok && res?.success) {
       showToast("✓ Feed token updated successfully!");
-      await populateServerConfigInputs();
+      lastFeedTokenFetchTime = Date.now();
+      await populateServerConfigInputs(true);
     } else {
       showToast(res?.message || "Failed to update feed token.");
     }
@@ -877,7 +888,8 @@ export async function handleRegenerateFeedToken(): Promise<void> {
     const { ok, data: res } = await apiPost("/api/feed-token", { token: "regenerate" });
     if (ok && res?.success) {
       showToast("✓ Feed token regenerated!");
-      await populateServerConfigInputs();
+      lastFeedTokenFetchTime = Date.now();
+      await populateServerConfigInputs(true);
     } else {
       showToast(res?.message || "Failed to regenerate feed token.");
     }
