@@ -1441,4 +1441,316 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
 
     await page778.close();
   });
+
+  it("persists offline annotation edits and deletes across offline reloads and syncs on reconnect", async () => {
+    const port = (server.address() as any).port;
+    const baseUrl = `http://127.0.0.1:${port}/`;
+    const page779 = await browser.newPage();
+
+    let serverDown = false;
+    const serverOps: string[] = [];
+
+    await page779.setRequestInterception(true);
+    page779.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(baseUrl + "api/")) {
+        if (serverDown) return req.abort("failed");
+        if (url.includes("/api/sync.json")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              up_to_date: false,
+              sync_rev: 20,
+              total: 1,
+              pages: 1,
+              counts: { unread: 1, archive: 0, starred: 0, total: 1 },
+              entries: [
+                {
+                  id: 779,
+                  title: "Offline Annotation Edit Article",
+                  url: "https://example.com/ann-779",
+                  domain_name: "example.com",
+                  content: "<p>Sentence to edit and delete while offline.</p>",
+                  reading_time: 1,
+                  is_archived: 0,
+                  is_starred: 0,
+                  annotations: [
+                    {
+                      id: 9101,
+                      entry_id: 779,
+                      quote: "Sentence to edit",
+                      color: "yellow",
+                      text: "Original note",
+                      target: { selector: { type: "TextQuoteSelector", exact: "Sentence to edit" } },
+                      created_at: "2026-11-30T10:00:00Z",
+                    },
+                  ],
+                  created_at: "2026-11-30T10:00:00Z",
+                },
+              ],
+            }),
+          });
+        }
+        if (url.includes("/api/annotations/9101.json") && req.method() === "PATCH") {
+          const body = JSON.parse(req.postData() || "{}");
+          serverOps.push(`PATCH:${body.text}:${body.color}`);
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ id: 9101, ...body, updated_at: "2026-11-30T10:05:00Z" }),
+          });
+        }
+        if (url.includes("/api/annotations/9101.json") && req.method() === "DELETE") {
+          serverOps.push("DELETE:9101");
+          return req.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ id: 9101, deleted: true }) });
+        }
+        return req.respond({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Not mocked" }) });
+      }
+      return req.continue();
+    });
+
+    await page779.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page779.evaluate(async () => {
+      localStorage.setItem("wf_auth_token", "tok_e2e_ann_edit");
+      localStorage.removeItem("wf_server_url");
+      localStorage.removeItem("wf_pending_mutations");
+      localStorage.removeItem("wf_dead_letter_mutations");
+      await (window as any).clearIndexedDB?.();
+    });
+    await page779.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Go offline, edit the annotation note + color
+    serverDown = true;
+    await page779.evaluate(async () => {
+      await (window as any).openReader(779, false);
+      const entry = ((window as any).allEntries || []).find((e: any) => e.id === 779);
+      const ann = entry.annotations.find((a: any) => a.id === 9101);
+      (window as any).openAnnotationNoteModal(ann);
+      (window as any).selectModalNoteColor("blue");
+      const noteInput = document.getElementById("annotationNoteInput") as HTMLTextAreaElement;
+      noteInput.value = "Updated offline note";
+      await (window as any).handleSaveAnnotationNoteForm(new Event("submit"));
+    });
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Reload offline and verify edit persisted
+    await page779.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+    const afterEditReload = await page779.evaluate(async () => {
+      await (window as any).openReader(779, false);
+      const entry = ((window as any).allEntries || []).find((e: any) => e.id === 779);
+      const idbEntry = await (window as any).getEntryFromIndexedDB(779);
+      const mark = document.querySelector('#readerBody mark[data-annotation-id="9101"]');
+      return {
+        liveAnn: entry?.annotations?.find((a: any) => a.id === 9101) || null,
+        idbAnn: idbEntry?.annotations?.find((a: any) => a.id === 9101) || null,
+        hasBlueMark: Boolean(mark && mark.className.includes("blue")),
+      };
+    });
+    expect(afterEditReload.liveAnn?.text).toBe("Updated offline note");
+    expect(afterEditReload.liveAnn?.color).toBe("blue");
+    expect(afterEditReload.idbAnn?.text).toBe("Updated offline note");
+    expect(afterEditReload.hasBlueMark).toBe(true);
+
+    // Delete annotation while still offline, reload offline, verify deletion persisted
+    await page779.evaluate(async () => {
+      await (window as any).deleteModalAnnotation(9101, 779);
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    await page779.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+
+    const afterDeleteReload = await page779.evaluate(async () => {
+      await (window as any).openReader(779, false);
+      const entry = ((window as any).allEntries || []).find((e: any) => e.id === 779);
+      const idbEntry = await (window as any).getEntryFromIndexedDB(779);
+      return {
+        liveCount: entry?.annotations?.length ?? -1,
+        idbCount: idbEntry?.annotations?.length ?? -1,
+        hasMark: Boolean(document.querySelector('#readerBody mark[data-annotation-id="9101"]')),
+        outboxCount: (window as any).getPendingMutations().length,
+      };
+    });
+    expect(afterDeleteReload.liveCount).toBe(0);
+    expect(afterDeleteReload.idbCount).toBe(0);
+    expect(afterDeleteReload.hasMark).toBe(false);
+    expect(afterDeleteReload.outboxCount).toBeGreaterThanOrEqual(2);
+
+    // Reconnect and flush outbox (clear backoff timer to simulate elapsed retry window)
+    serverDown = false;
+    await page779.evaluate(async () => {
+      const q = (window as any).getPendingMutations().map((m: any) => ({ ...m, nextRetryAt: 0 }));
+      (window as any).savePendingMutations(q);
+      await (window as any).processOutboxMutations();
+    });
+    const remainingOutbox = await page779.evaluate(() => (window as any).getPendingMutations().length);
+    expect(remainingOutbox).toBe(0);
+    expect(serverOps).toContain("PATCH:Updated offline note:blue");
+    expect(serverOps).toContain("DELETE:9101");
+
+    await page779.close();
+  });
+
+  it("persists offline title edits, tag additions, and new text notes across offline reloads and syncs on reconnect", async () => {
+    const port = (server.address() as any).port;
+    const baseUrl = `http://127.0.0.1:${port}/`;
+    const page780 = await browser.newPage();
+
+    let serverDown = false;
+    const serverOps: string[] = [];
+
+    await page780.setRequestInterception(true);
+    page780.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(baseUrl + "api/")) {
+        if (serverDown) return req.abort("failed");
+        if (url.includes("/api/sync.json")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              up_to_date: false,
+              sync_rev: 30,
+              total: 1,
+              pages: 1,
+              counts: { unread: 1, archive: 0, starred: 0, total: 1 },
+              entries: [
+                {
+                  id: 780,
+                  title: "Original Offline Title",
+                  url: "https://example.com/edit-780",
+                  domain_name: "example.com",
+                  content: "<p>Body for title/tag offline test.</p>",
+                  reading_time: 1,
+                  is_archived: 0,
+                  is_starred: 0,
+                  tags: [],
+                  annotations: [],
+                  created_at: "2026-11-30T10:00:00Z",
+                },
+              ],
+            }),
+          });
+        }
+        if (url.includes("/api/entries/780.json") && req.method() === "PATCH") {
+          const body = JSON.parse(req.postData() || "{}");
+          serverOps.push(`PATCH_TITLE:${body.title}`);
+          return req.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ id: 780, ...body }) });
+        }
+        if (url.includes("/api/entries/780/tags.json") && req.method() === "POST") {
+          const body = JSON.parse(req.postData() || "{}");
+          const tagsList = Array.isArray(body.tags)
+            ? body.tags
+            : String(body.tags || "").split(",").map((s: string) => s.trim()).filter(Boolean);
+          serverOps.push(`ADD_TAG:${tagsList.join(",")}`);
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ id: 780, tags: tagsList.map((t: string) => ({ label: t, slug: t })) }),
+          });
+        }
+        if (url.endsWith("/api/entries.json") && req.method() === "POST") {
+          const body = JSON.parse(req.postData() || "{}");
+          serverOps.push(`CREATE_TEXT:${body.title}`);
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              id: 8801,
+              title: body.title,
+              content: `<p>${body.content}</p>`,
+              is_archived: 0,
+              is_starred: 0,
+              tags: [],
+              annotations: [],
+              created_at: "2026-11-30T10:10:00Z",
+            }),
+          });
+        }
+        return req.respond({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Not mocked" }) });
+      }
+      return req.continue();
+    });
+
+    await page780.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page780.evaluate(async () => {
+      localStorage.setItem("wf_auth_token", "tok_e2e_offline_mutations");
+      localStorage.removeItem("wf_server_url");
+      localStorage.removeItem("wf_pending_mutations");
+      localStorage.removeItem("wf_dead_letter_mutations");
+      await (window as any).clearIndexedDB?.();
+    });
+    await page780.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Go offline and perform title edit, tag add, and new text note creation
+    serverDown = true;
+    await page780.evaluate(async () => {
+      (window as any).openEditTitleModal(780);
+      const titleInput = document.getElementById("editTitleInput") as HTMLInputElement;
+      titleInput.value = "Offline Edited Title";
+      await (window as any).handleSaveTitle(new Event("submit"));
+
+      (window as any).openTagModal(780);
+      (window as any).addQuickTagToActiveArticles("offline-tag");
+      (window as any).closeTagModal();
+
+      (document.getElementById("textTitle") as HTMLInputElement).value = "Offline Created Note";
+      (document.getElementById("textContent") as HTMLTextAreaElement).value = "Offline note body text";
+      await (window as any).handleIngestText(new Event("submit"));
+    });
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Reload offline and verify all 3 persisted in allEntries, IndexedDB, and Reader
+    await page780.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+
+    const offlineCheck = await page780.evaluate(async () => {
+      const entries = (window as any).allEntries || [];
+      const e780 = entries.find((e: any) => e.id === 780);
+      const noteEntry = entries.find((e: any) => e.title === "Offline Created Note");
+      const idb780 = await (window as any).getEntryFromIndexedDB(780);
+      const idbNote = noteEntry ? await (window as any).getEntryFromIndexedDB(noteEntry.id) : null;
+      if (noteEntry) {
+        await (window as any).openReader(noteEntry.id, false);
+      }
+      const readerHtml = document.getElementById("readerBody")?.innerHTML || "";
+      return {
+        title780: e780?.title,
+        idbTitle780: idb780?.title,
+        tags780: (e780?.tags || []).map((t: any) => t.label || t),
+        idbTags780: (idb780?.tags || []).map((t: any) => t.label || t),
+        noteTitle: noteEntry?.title,
+        idbNoteTitle: idbNote?.title,
+        readerHtml,
+        outboxCount: (window as any).getPendingMutations().length,
+      };
+    });
+
+    expect(offlineCheck.title780).toBe("Offline Edited Title");
+    expect(offlineCheck.idbTitle780).toBe("Offline Edited Title");
+    expect(offlineCheck.tags780).toContain("offline-tag");
+    expect(offlineCheck.idbTags780).toContain("offline-tag");
+    expect(offlineCheck.noteTitle).toBe("Offline Created Note");
+    expect(offlineCheck.idbNoteTitle).toBe("Offline Created Note");
+    expect(offlineCheck.readerHtml).toContain("Offline note body text");
+    expect(offlineCheck.outboxCount).toBe(3);
+
+    // Reconnect and flush outbox (clear backoff timer to simulate elapsed retry window)
+    serverDown = false;
+    await page780.evaluate(async () => {
+      const q = (window as any).getPendingMutations().map((m: any) => ({ ...m, nextRetryAt: 0 }));
+      (window as any).savePendingMutations(q);
+      await (window as any).processOutboxMutations();
+    });
+    const remainingOutbox = await page780.evaluate(() => (window as any).getPendingMutations().length);
+    expect(remainingOutbox).toBe(0);
+    expect(serverOps).toContain("PATCH_TITLE:Offline Edited Title");
+    expect(serverOps).toContain("ADD_TAG:offline-tag");
+    expect(serverOps).toContain("CREATE_TEXT:Offline Created Note");
+
+    await page780.close();
+  });
 });
