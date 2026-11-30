@@ -721,6 +721,7 @@ export async function deletePopoverHighlight(): Promise<void> {
 
 function reconcileCreatedAnnotation(tempId: string, newAnn: any, saved: any, entryId: number): void {
   if (!saved || !saved.id) return;
+  delete newAnn._createPromise;
   const w = typeof window !== "undefined" ? (window as any) : {};
   const liveEntries = w.allEntries || [];
   const liveItem = liveEntries.find((e: any) => e.id === entryId);
@@ -733,6 +734,7 @@ function reconcileCreatedAnnotation(tempId: string, newAnn: any, saved: any, ent
   } else {
     Object.assign(newAnn, saved);
   }
+  delete newAnn._createPromise;
   migratePendingAnnotationMutation(tempId, saved.id);
 
   if (liveItem) {
@@ -824,6 +826,7 @@ export function handleCreateHighlight(color: string = "yellow"): void {
       return saved;
     })
     .catch(() => {
+      delete newAnn._createPromise;
       if (typeof w.enqueueMutation === "function") {
         w.enqueueMutation("create_annotation", { entryId: item.id, tempId, quote, color, text: "", target });
       }
@@ -958,6 +961,7 @@ export async function handleSaveAnnotationNoteForm(e: Event): Promise<void> {
         return saved;
       })
       .catch(() => {
+        delete newAnn._createPromise;
         if (typeof w.enqueueMutation === "function") {
           w.enqueueMutation("create_annotation", { entryId: item.id, tempId, quote, color, text, target });
         }

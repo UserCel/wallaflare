@@ -128,4 +128,29 @@ describe('Offline IndexedDB Storage Engine', () => {
     expect(all.map((e) => e.id)).toEqual([2]);
     expect(all[0].content).toBe('<p>B</p>');
   });
+
+  it('persists annotations immediately even when runtime _createPromise is attached', async () => {
+    const entryWithPromise = {
+      id: 303,
+      title: 'Annotated Article',
+      content: '<p>Hello world</p>',
+      annotations: [
+        {
+          id: 901,
+          entry_id: 303,
+          quote: 'Hello',
+          color: 'yellow',
+          text: 'Saved note',
+          _createPromise: Promise.resolve({ id: 901 }),
+        },
+      ],
+    };
+
+    await upsertEntriesToIndexedDB([entryWithPromise]);
+    const stored = await getEntryFromIndexedDB(303);
+    expect(stored).not.toBeNull();
+    expect(stored.annotations).toHaveLength(1);
+    expect(stored.annotations[0].text).toBe('Saved note');
+    expect(stored.annotations[0]._createPromise).toBeUndefined();
+  });
 });

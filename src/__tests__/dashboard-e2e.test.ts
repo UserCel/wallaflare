@@ -1324,4 +1324,121 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
 
     await offlinePage.close();
   });
+
+  it("persists newly created annotation/note immediately across an offline restart without pulling from server", async () => {
+    const port = (server.address() as any).port;
+    const baseUrl = `http://127.0.0.1:${port}/`;
+    const page778 = await browser.newPage();
+
+    let serverDown = false;
+    let postAnnotationCount = 0;
+
+    await page778.setRequestInterception(true);
+    page778.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(baseUrl + "api/")) {
+        if (serverDown) {
+          return req.abort("failed");
+        }
+        if (url.includes("/api/sync.json")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              up_to_date: false,
+              sync_rev: 10,
+              total: 1,
+              pages: 1,
+              counts: { unread: 1, archive: 0, starred: 0, total: 1 },
+              entries: [
+                {
+                  id: 778,
+                  title: "Annotation Persistence Article",
+                  url: "https://example.com/ann-778",
+                  domain_name: "example.com",
+                  content: "<p>Sentence to highlight in offline persistence test.</p>",
+                  reading_time: 1,
+                  is_archived: 0,
+                  is_starred: 0,
+                  annotations: [],
+                  created_at: "2026-11-30T10:00:00Z",
+                },
+              ],
+            }),
+          });
+        }
+        if (url.includes("/api/annotations/778.json") && req.method() === "POST") {
+          postAnnotationCount++;
+          const body = JSON.parse(req.postData() || "{}");
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              id: 9001,
+              entry_id: 778,
+              quote: body.quote,
+              color: body.color || "yellow",
+              text: body.text || "",
+              target: body.target,
+              created_at: "2026-11-30T10:01:00Z",
+              updated_at: "2026-11-30T10:01:00Z",
+            }),
+          });
+        }
+        return req.respond({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "Not mocked" }) });
+      }
+      return req.continue();
+    });
+
+    await page778.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page778.evaluate(() => {
+      localStorage.setItem("wf_auth_token", "tok_e2e_ann_offline");
+    });
+    await page778.reload({ waitUntil: "networkidle0" });
+
+    // Open article 778 and create a highlight + note while online
+    await page778.evaluate(async () => {
+      await (window as any).openReader(778, false);
+      (window as any).openAnnotationNoteModal(null, {
+        quote: "Sentence to highlight",
+        color: "yellow",
+        target: { selector: { type: "TextQuoteSelector", exact: "Sentence to highlight" } },
+      });
+      const noteInput = document.getElementById("annotationNoteInput") as HTMLTextAreaElement;
+      noteInput.value = "Immediate offline note";
+      await (window as any).handleSaveAnnotationNoteForm(new Event("submit"));
+    });
+
+    // Wait for POST + reconcileCreatedAnnotation to finish
+    await page778.waitForFunction(() => {
+      const entry = ((window as any).allEntries || []).find((e: any) => e.id === 778);
+      return entry?.annotations?.some((a: any) => a.id === 9001);
+    });
+    expect(postAnnotationCount).toBe(1);
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Close/restart app immediately WITHOUT network
+    serverDown = true;
+    await page778.reload({ waitUntil: "networkidle0" });
+    await new Promise((r) => setTimeout(r, 150));
+
+    // Open article 778 offline and verify the highlight & note persisted immediately
+    const offlineState = await page778.evaluate(async () => {
+      await (window as any).openReader(778, false);
+      const entry = ((window as any).allEntries || []).find((e: any) => e.id === 778);
+      const idbEntry = await (window as any).getEntryFromIndexedDB(778);
+      const mark = document.querySelector('#readerBody mark[data-annotation-id="9001"]');
+      return {
+        liveAnnotations: entry?.annotations || [],
+        idbAnnotations: idbEntry?.annotations || [],
+        hasMark: Boolean(mark),
+      };
+    });
+
+    expect(offlineState.liveAnnotations.some((a: any) => a.id === 9001 && a.text === "Immediate offline note")).toBe(true);
+    expect(offlineState.idbAnnotations.some((a: any) => a.id === 9001 && a.text === "Immediate offline note")).toBe(true);
+    expect(offlineState.hasMark).toBe(true);
+
+    await page778.close();
+  });
 });

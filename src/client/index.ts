@@ -1942,11 +1942,12 @@ import {
             if ((!item.content && full.content) || (!item.text && full.text) || nextExcerpt !== item.excerpt) {
               mergedContent = true;
               return {
-                ...item,
                 ...full,
+                ...item,
                 content: item.content || full.content,
                 text: item.text || full.text,
-                excerpt: nextExcerpt || item.excerpt,
+                excerpt: nextExcerpt || item.excerpt || full.excerpt,
+                annotations: Array.isArray(item.annotations) ? item.annotations : full.annotations,
               };
             }
             return item;
@@ -2421,7 +2422,15 @@ import {
         const cachedItem = await getEntryFromIndexedDB(id);
         if (cachedItem && cachedItem.content) {
           const idx = allEntries.findIndex(e => e.id === id);
-          item = idx >= 0 ? { ...allEntries[idx], ...cachedItem } : cachedItem;
+          item = idx >= 0
+            ? {
+                ...cachedItem,
+                ...allEntries[idx],
+                content: allEntries[idx].content || cachedItem.content,
+                text: allEntries[idx].text || cachedItem.text,
+                annotations: Array.isArray(allEntries[idx].annotations) ? allEntries[idx].annotations : cachedItem.annotations,
+              }
+            : cachedItem;
           if (idx >= 0) allEntries[idx] = item;
           else allEntries.unshift(item);
         }

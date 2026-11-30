@@ -52,6 +52,26 @@ export async function clearIndexedDB(): Promise<void> {
   } catch {}
 }
 
+function stripEphemeralFields(obj: any): any {
+  if (!obj || typeof obj !== "object") return obj;
+  const clean: any = {};
+  for (const key of Object.keys(obj)) {
+    if (key.startsWith("_")) continue;
+    const val = obj[key];
+    if (typeof val === "function" || (val && typeof val.then === "function")) continue;
+    clean[key] = val;
+  }
+  return clean;
+}
+
+function sanitizeEntryForIndexedDB(item: any): any {
+  const clean = stripEphemeralFields(item);
+  if (Array.isArray(clean.annotations)) {
+    clean.annotations = clean.annotations.map((ann: any) => stripEphemeralFields(ann));
+  }
+  return clean;
+}
+
 export async function saveEntriesToIndexedDB(entries: any[]): Promise<void> {
   try {
     const db = await openIndexedDB();
@@ -62,7 +82,7 @@ export async function saveEntriesToIndexedDB(entries: any[]): Promise<void> {
     if (Array.isArray(entries)) {
       for (const item of entries) {
         if (item && item.id) {
-          store.put(item);
+          store.put(sanitizeEntryForIndexedDB(item));
         }
       }
     }
@@ -95,16 +115,18 @@ export async function upsertEntriesToIndexedDB(entries: any[]): Promise<void> {
     if (!db) return;
     const tx = db.transaction(STORE_ENTRIES, "readwrite");
     const store = tx.objectStore(STORE_ENTRIES);
-    for (const item of entries) {
-      if (!item || !item.id) continue;
+    for (const rawItem of entries) {
+      if (!rawItem || !rawItem.id) continue;
+      const item = sanitizeEntryForIndexedDB(rawItem);
       const getReq = store.get(item.id);
       getReq.onsuccess = () => {
         const existing = getReq.result;
+        const sanitized = sanitizeEntryForIndexedDB(item);
         store.put({
           ...(existing || {}),
-          ...item,
-          content: item.content || existing?.content,
-          text: item.text || existing?.text,
+          ...sanitized,
+          content: sanitized.content || existing?.content,
+          text: sanitized.text || existing?.text,
         });
       };
     }
