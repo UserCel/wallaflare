@@ -175,6 +175,12 @@ export function createMockD1Database() {
             const row = configStore.get(key);
             return (row ? { key, value: row.value, updated_at: row.updated_at } : null) as T;
           }
+          const configLiteralMatch = query.match(/FROM config WHERE key = '([^']+)'/);
+          if (configLiteralMatch) {
+            const key = configLiteralMatch[1];
+            const row = configStore.get(key);
+            return (row ? { key, value: row.value, updated_at: row.updated_at } : null) as T;
+          }
           if (query.includes('FROM sync_state') || query.includes('UPDATE sync_state')) {
             if (query.includes('UPDATE sync_state')) {
               currentRev++;
@@ -457,8 +463,9 @@ export function createMockD1Database() {
             return { meta: { changes: 1 } };
           }
           if (query.includes('INSERT OR REPLACE INTO config') || query.includes('INSERT INTO config')) {
-            const key = String(boundParams[0]);
-            const value = String(boundParams[1]);
+            const literalKeyMatch = query.match(/VALUES\s*\(\s*'([^']+)'/i);
+            const key = literalKeyMatch ? literalKeyMatch[1] : String(boundParams[0]);
+            const value = literalKeyMatch ? String(boundParams[0]) : String(boundParams[1]);
             configStore.set(key, { value, updated_at: new Date().toISOString() });
             return { meta: { changes: 1 } };
           }

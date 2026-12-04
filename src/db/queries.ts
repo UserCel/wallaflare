@@ -1714,9 +1714,6 @@ export interface SiteCookieItem {
 export async function getSiteCookies(db: D1Database, includeValues: boolean = false): Promise<SiteCookieItem[]> {
   await ensureDatabaseSchema(db);
   try {
-    try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').run(); } catch {}
-    try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
-
     const query = includeValues
       ? `SELECT id, domain, site_name, cookie_value, is_enabled, revision, created_at, updated_at, 1 as has_cookie FROM site_cookies ORDER BY domain ASC`
       : `SELECT id, domain, site_name, is_enabled, revision, created_at, updated_at, 1 as has_cookie FROM site_cookies ORDER BY domain ASC`;
@@ -1737,8 +1734,6 @@ export async function getSiteCookieForDomain(db: D1Database, targetDomain: strin
   await ensureDatabaseSchema(db);
   try {
     const normalized = targetDomain.toLowerCase().replace(/^www\./, '');
-    try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').run(); } catch {}
-    try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
 
     const { results } = await db.prepare(`
       SELECT domain, cookie_value, is_enabled
@@ -1772,32 +1767,16 @@ export async function saveSiteCookie(
   const now = new Date().toISOString();
   const cleanDomain = domain.toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   
-  try {
-    await db.prepare(`
-      INSERT INTO site_cookies (domain, site_name, cookie_value, is_enabled, revision, created_at, updated_at)
-      VALUES (?, ?, ?, 1, ?, ?, ?)
-      ON CONFLICT(domain) DO UPDATE SET
-        site_name = excluded.site_name,
-        cookie_value = excluded.cookie_value,
-        is_enabled = 1,
-        revision = excluded.revision,
-        updated_at = excluded.updated_at
-    `).bind(cleanDomain, siteName || cleanDomain, cookieValue, newRev, now, now).run();
-  } catch (err: any) {
-    try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').run(); } catch {}
-    try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
-    
-    await db.prepare(`
-      INSERT INTO site_cookies (domain, site_name, cookie_value, is_enabled, revision, created_at, updated_at)
-      VALUES (?, ?, ?, 1, ?, ?, ?)
-      ON CONFLICT(domain) DO UPDATE SET
-        site_name = excluded.site_name,
-        cookie_value = excluded.cookie_value,
-        is_enabled = 1,
-        revision = excluded.revision,
-        updated_at = excluded.updated_at
-    `).bind(cleanDomain, siteName || cleanDomain, cookieValue, newRev, now, now).run();
-  }
+  await db.prepare(`
+    INSERT INTO site_cookies (domain, site_name, cookie_value, is_enabled, revision, created_at, updated_at)
+    VALUES (?, ?, ?, 1, ?, ?, ?)
+    ON CONFLICT(domain) DO UPDATE SET
+      site_name = excluded.site_name,
+      cookie_value = excluded.cookie_value,
+      is_enabled = 1,
+      revision = excluded.revision,
+      updated_at = excluded.updated_at
+  `).bind(cleanDomain, siteName || cleanDomain, cookieValue, newRev, now, now).run();
 }
 
 export async function toggleSiteCookie(db: D1Database, domain: string, isEnabled: boolean): Promise<boolean> {
@@ -1805,8 +1784,6 @@ export async function toggleSiteCookie(db: D1Database, domain: string, isEnabled
   const newRev = await bumpSyncRevision(db);
   const cleanDomain = domain.toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   const now = new Date().toISOString();
-  try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').run(); } catch {}
-  try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
 
   const res = await db.prepare(`
     UPDATE site_cookies SET is_enabled = ?, revision = ?, updated_at = ? WHERE domain = ?
