@@ -30,6 +30,7 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
       if (verRow?.value === CURRENT_SCHEMA_VERSION) {
         schemaEnsured = true;
         rateLimitsTableEnsured = true;
+        syncTablesEnsured = true;
         return;
       }
     } catch {
@@ -151,6 +152,7 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
 
     schemaEnsured = true;
     rateLimitsTableEnsured = true;
+    syncTablesEnsured = true;
     await backfillReadingTimesIfNeeded(db);
     try {
       await setConfig(db, 'schema_version', CURRENT_SCHEMA_VERSION);
