@@ -14,7 +14,6 @@ import {
   isMasterPasswordConfigured,
 } from '../db/queries';
 import { getClientIp } from './api';
-import { generateEpub, generateDigestEpub } from '../services/epub';
 import { validateSessionToken } from '../services/auth';
 import {
   generateRootCatalogXml,
@@ -349,6 +348,7 @@ opdsRouter.get('/opds/download/:id', async (c) => {
   }
 
   const maxImages = c.env?.EPUB_MAX_IMAGES !== undefined ? Number(c.env.EPUB_MAX_IMAGES) : undefined;
+  const { generateEpub } = await import('../services/epub');
   const epubBytes = await generateEpub({
     id: entry.id,
     title: entry.title || 'Untitled',
@@ -400,6 +400,7 @@ opdsRouter.get('/opds/digest.epub', async (c) => {
 
   const dateStr = new Date().toISOString().split('T')[0];
   const maxImages = c.env?.EPUB_MAX_IMAGES !== undefined ? Number(c.env.EPUB_MAX_IMAGES) : undefined;
+  const { generateDigestEpub } = await import('../services/epub');
   const epubBytes = await generateDigestEpub(
     entries.map(e => ({
       id: e.id,

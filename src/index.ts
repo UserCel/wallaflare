@@ -1,4 +1,4 @@
-import { OTA_VERSION, OTA_MIN_NATIVE_VERSION } from './views/ota-bundle';
+import { OTA_VERSION, OTA_MIN_NATIVE_VERSION } from './views/ota-meta';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { Env } from './types';
@@ -10,10 +10,34 @@ import { ensureDatabaseSchema } from './db/queries';
 
 const app = new Hono<{ Bindings: Env }>();
 
+const SKIP_DB_SCHEMA_PATHS = new Set([
+  '/robots.txt',
+  '/favicon.ico',
+  '/favicon.svg',
+  '/sw.js',
+  '/manifest.webmanifest',
+  '/manifest.json',
+  '/api/version',
+  '/api/version.json',
+  '/api/info',
+  '/api/info.json',
+  '/api/app/version',
+  '/api/app/version.json',
+  '/api/app/bundle.zip',
+  '/api/app/koplugin/version',
+  '/api/app/koplugin/version.json',
+  '/api/app/koplugin/files',
+  '/api/app/koplugin/files.json',
+  '/download/wallaflare.koplugin.zip',
+]);
+
 // Enable CORS, Wallabag identification headers, and automatic schema migrations
 app.use('*', async (c, next) => {
-  if (c.env?.DB) {
-    await ensureDatabaseSchema(c.env.DB);
+  if (c.env?.DB && c.req.method !== 'OPTIONS') {
+    const path = c.req.path;
+    if (!SKIP_DB_SCHEMA_PATHS.has(path) && !path.startsWith('/img/')) {
+      await ensureDatabaseSchema(c.env.DB);
+    }
   }
   c.header('X-Wallabag-Version', '2.6.9');
   c.header('X-Powered-By', 'wallabag');

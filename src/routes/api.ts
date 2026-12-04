@@ -1,5 +1,4 @@
-import { OTA_VERSION, OTA_MIN_NATIVE_VERSION, OTA_BUNDLE_B64, OTA_CHECKSUM } from '../views/ota-bundle';
-import { KOPLUGIN_VERSION, KOPLUGIN_FILES } from '../views/koplugin-bundle';
+import { OTA_VERSION, OTA_MIN_NATIVE_VERSION, OTA_CHECKSUM, KOPLUGIN_VERSION } from '../views/ota-meta';
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { Env, EntryRow, WallabagEntry } from '../types';
@@ -59,9 +58,7 @@ import {
   getOrCreateFeedToken,
   setFeedToken
 } from '../db/queries';
-import { extractArticleFromUrl, extractArticleFromHtml, extractCoverImageFromUrl, extractDomain, sanitizeHtmlFragment, escapeHtmlText, calculateReadingTime } from '../services/extractor';
-import { generateEpub, generateDigestEpub } from '../services/epub';
-import { generatePdf } from '../services/pdf';
+import { extractDomain, escapeHtmlText, calculateReadingTime } from '../utils/text';
 import { getClientSecret, createSessionToken, validateSessionToken } from '../services/auth';
 
 
@@ -96,7 +93,7 @@ export const authMiddleware = async (c: any, next: any) => {
   }
 
   // Allow web session cookie (PHPSESSID) if valid
-  if (await validateSessionToken(c, c.env)) {
+  if (await validateSessionToken(c, c.env, true)) {
     return next();
   }
 
@@ -137,7 +134,9 @@ export const authMiddleware = async (c: any, next: any) => {
   // Zero-Trust Token Verification: verify token against api_tokens table
   const tokenCheck = await verifyApiToken(c.env.DB, token);
   if (tokenCheck.valid) {
-    await resetAuthRateLimit(c.env.DB, ip);
+    if (rateLimit.has_record) {
+      await resetAuthRateLimit(c.env.DB, ip);
+    }
     c.set('apiToken', tokenCheck.tokenRow);
     return next();
   }
@@ -211,7 +210,8 @@ const kopluginVersionHandler = (c: any) => {
   });
 };
 
-const kopluginFilesHandler = (c: any) => {
+const kopluginFilesHandler = async (c: any) => {
+  const { KOPLUGIN_FILES } = await import('../views/koplugin-bundle');
   c.header('Cache-Control', 'no-cache, no-store, must-revalidate');
   return c.json({
     version: KOPLUGIN_VERSION,
@@ -225,18 +225,24 @@ apiRouter.get('/api/app/koplugin/files', kopluginFilesHandler);
 apiRouter.get('/api/app/koplugin/files.json', kopluginFilesHandler);
 
 
-apiRouter.get('/api/app/bundle.zip', (c: any) => {
-  const binaryString = atob(OTA_BUNDLE_B64);
-  const len = binaryString.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
+let cachedOtaBundleBytes: Uint8Array | null = null;
+
+apiRouter.get('/api/app/bundle.zip', async (c: any) => {
+  if (!cachedOtaBundleBytes) {
+    const { OTA_BUNDLE_B64 } = await import('../views/ota-bundle');
+    const binaryString = atob(OTA_BUNDLE_B64);
+    const len = binaryString.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binaryString.charCodeAt(i);
+    }
+    cachedOtaBundleBytes = bytes;
   }
 
   c.header('Content-Type', 'application/zip');
   c.header('Content-Disposition', 'attachment; filename="bundle.zip"');
   c.header('Cache-Control', 'public, max-age=86400');
-  return c.body(bytes);
+  return c.body(cachedOtaBundleBytes);
 });
 
 apiRouter.get('/api/info', infoHandler);
@@ -1236,6 +1242,7 @@ const postEntryHandler = async (c: any) => {
       console.log(`[API:Ingest] 📝 Custom text note: "${title}" [${content.length} chars]`);
     }
     // Custom pasted / manual text entry
+    const { extractArticleFromHtml, extractCoverImageFromUrl } = await import('../services/extractor');
     const extracted = extractArticleFromHtml(content, url || undefined);
     let previewPicture = body.preview_picture || extracted.previewPicture || null;
     
@@ -1264,6 +1271,7 @@ const postEntryHandler = async (c: any) => {
     };
   } else if (url && rawHtml) {
     console.log(`[API:Ingest] 📱 Native Android pre-fetched HTML received for: ${url} [${rawHtml.length} chars]`);
+    const { extractArticleFromHtml, extractCoverImageFromUrl } = await import('../services/extractor');
     const extracted = extractArticleFromHtml(rawHtml, url);
     let previewPicture = body.preview_picture || extracted.previewPicture || null;
     if (!previewPicture) {
@@ -1304,6 +1312,7 @@ const postEntryHandler = async (c: any) => {
       if (storedCookie) {
         console.log(`[API:Ingest] 🔑 Attached stored subscription cookie for domain: ${domain}`);
       }
+      const { extractArticleFromUrl } = await import('../services/extractor');
       const extracted = await extractArticleFromUrl(url, storedCookie || undefined);
       console.log(`[API:Ingest] ☁️ Server scraping succeeded for: "${extracted.title || title || url}"`);
       entryData = {
@@ -1404,7 +1413,7 @@ apiRouter.post('/api/import/batch', authMiddleware, async (c) => {
     const title = raw.title ? String(raw.title).trim() : (validUrl || 'Untitled Imported Article');
     const rawContent = raw.content ? String(raw.content) : '';
     const content = rawContent.trim()
-      ? sanitizeHtmlFragment(rawContent)
+      ? (await import('../services/extractor')).sanitizeHtmlFragment(rawContent)
       : (validUrl ? `<p><a href="${escapeHtmlText(validUrl)}">${escapeHtmlText(validUrl)}</a></p>` : '<p>Imported note</p>');
 
     const created = await createEntry(c.env.DB, {
@@ -1641,6 +1650,7 @@ const exportDigestEpubHandler = async (c: any) => {
   const title = c.req.query('title') || `Wallaflare Digest — ${dateStr}`;
   const maxImages = c.env?.EPUB_MAX_IMAGES !== undefined ? Number(c.env.EPUB_MAX_IMAGES) : undefined;
 
+  const { generateDigestEpub } = await import('../services/epub');
   const epubBytes = await generateDigestEpub(
     entries.map(e => ({
       id: e.id,
@@ -1718,7 +1728,10 @@ const patchEntryHandler = async (c: any) => {
   if (body.starred !== undefined) updates.is_starred = Number(body.starred);
   if (body.is_starred !== undefined) updates.is_starred = Number(body.is_starred);
   if (body.title !== undefined) updates.title = String(body.title);
-  if (body.content !== undefined) updates.content = sanitizeHtmlFragment(String(body.content));
+  if (body.content !== undefined) {
+    const { sanitizeHtmlFragment } = await import('../services/extractor');
+    updates.content = sanitizeHtmlFragment(String(body.content));
+  }
   if (body.tags !== undefined) updates.tags = body.tags;
   if (body.reading_progress !== undefined) {
     const p = Number(body.reading_progress);
@@ -1774,6 +1787,7 @@ const reloadEntryHandler = async (c: any) => {
   try {
     const domain = extractDomain(entry.url);
     const storedCookie = await getSiteCookieForDomain(c.env.DB, domain);
+    const { extractArticleFromUrl } = await import('../services/extractor');
     const extracted = await extractArticleFromUrl(entry.url, storedCookie || undefined);
     if (!extracted.content || extracted.content.length < 50) {
       return c.json({ error: 'Could not extract readable article text from source (page may be blocked or JS-rendered)' }, 422);
@@ -1850,6 +1864,7 @@ const exportEpubHandler = async (c: any) => {
   }
 
   const maxImages = c.env?.EPUB_MAX_IMAGES !== undefined ? Number(c.env.EPUB_MAX_IMAGES) : undefined;
+  const { generateEpub } = await import('../services/epub');
   const epubBytes = await generateEpub({
     id: entry.id,
     title: entry.title || 'Untitled',
@@ -1892,6 +1907,7 @@ const exportFormattedEntryHandler = (format: 'pdf' | 'txt' | 'json') => async (c
   const rawTitle = (entry.title || `article_${entry.id}`).replace(/[^\w\s.-]/g, '').trim().replace(/\s+/g, '_') || `article_${entry.id}`;
 
   if (format === 'pdf') {
+    const { generatePdf } = await import('../services/pdf');
     const pdfBytes = await generatePdf({
       title: entry.title || 'Untitled',
       content: entry.content || '',

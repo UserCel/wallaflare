@@ -1,4 +1,7 @@
 import { formatCardDate } from "../client/utils/format";
+import { htmlToMarkdown } from "../client/reader/export";
+import { highlightTextInNode } from "../client/reader/annotations";
+import { getSortedAnnotations, scrollToAnnotation, formatAnnotationReadable, formatAllAnnotationsReadable } from "../client/modals/highlights";
 import { describe, it, expect } from 'vitest';
 import { renderDashboardHtml } from '../views/dashboard';
 import vm from 'node:vm';
@@ -197,58 +200,41 @@ describe('3-Pane Desktop Workspace & Typography Popover Architecture', () => {
 
 describe('Markdown Export Engine & Text Integrity Validation', () => {
   it('converts HTML to Markdown without corrupting letter s or stripping whitespace words', () => {
-    const html = renderDashboardHtml('Wallaflare');
-    
-    // Extract htmlToMarkdown function from the dashboard script
-    const match = html.match(/function htmlToMarkdown\([\s\S]*?\n    \}/);
-    expect(match).toBeDefined();
+    const prevDomParser = (globalThis as any).DOMParser;
+    (globalThis as any).DOMParser = DOMParser;
+    try {
+      const testInput = '<p>Suyin considered the woman standing across from her. Lady Ember Moore, recent recruit of Vanguard—now there was an introduction to raise eyebrows.</p>';
+      const mdOutput = htmlToMarkdown(testInput);
 
-    const context = vm.createContext({
-      DOMParser: DOMParser,
-      String: String,
-      Array: Array,
-      RegExp: RegExp,
-      JSON: JSON
-    });
-
-    const testInput = '<p>Suyin considered the woman standing across from her. Lady Ember Moore, recent recruit of Vanguard—now there was an introduction to raise eyebrows.</p>';
-    const script = new vm.Script(match![0] + '; var result = htmlToMarkdown(' + JSON.stringify(testInput) + ');');
-    script.runInContext(context);
-
-    const mdOutput = (context as any).result;
-    expect(mdOutput).toContain('considered');
-    expect(mdOutput).toContain('standing');
-    expect(mdOutput).toContain('across');
-    expect(mdOutput).toContain('was');
-    expect(mdOutput).toContain('raise');
-    expect(mdOutput).toContain('eyebrows');
-    expect(mdOutput).toBe('Suyin considered the woman standing across from her. Lady Ember Moore, recent recruit of Vanguard—now there was an introduction to raise eyebrows.');
+      expect(mdOutput).toContain('considered');
+      expect(mdOutput).toContain('standing');
+      expect(mdOutput).toContain('across');
+      expect(mdOutput).toContain('was');
+      expect(mdOutput).toContain('raise');
+      expect(mdOutput).toContain('eyebrows');
+      expect(mdOutput).toBe('Suyin considered the woman standing across from her. Lady Ember Moore, recent recruit of Vanguard—now there was an introduction to raise eyebrows.');
+    } finally {
+      (globalThis as any).DOMParser = prevDomParser;
+    }
   });
 
 
   it('renders single-word and single-letter highlights in the DOM reader engine', () => {
-    const html = renderDashboardHtml('Wallaflare');
-    
-    // Extract highlightTextInNode function from the dashboard script
-    const match = html.match(/function highlightTextInNode\([\s\S]*?\n    \}/);
-    expect(match).toBeDefined();
-
     const dom = new DOMParser().parseFromString('<!DOCTYPE html><html><body><div id="readerBody"><p>Suyin considered the woman standing across from her.</p></div></body></html>', 'text/html');
-    const container = dom.getElementById('readerBody');
+    const container = dom.getElementById('readerBody') as unknown as HTMLElement;
 
-    const context = vm.createContext({
-      document: dom,
-      NodeFilter: { SHOW_TEXT: 4 },
-      openHighlightPopover: () => {},
-      console: console
-    });
-
-    const script = new vm.Script(match![0] + '; var container = document.getElementById("readerBody");' +
-      'highlightTextInNode(container, { id: 101, quote: "S", color: "purple" });' +
-      'highlightTextInNode(container, { id: 102, quote: "woman", color: "green", text: "Key character" });' +
-      'highlightTextInNode(container, { id: 103, quote: "considered", color: "blue" });'
-    );
-    script.runInContext(context);
+    const prevDoc = (globalThis as any).document;
+    const prevNodeFilter = (globalThis as any).NodeFilter;
+    (globalThis as any).document = dom;
+    (globalThis as any).NodeFilter = { SHOW_TEXT: 4 };
+    try {
+      highlightTextInNode(container, { id: 101, quote: "S", color: "purple" });
+      highlightTextInNode(container, { id: 102, quote: "woman", color: "green", text: "Key character" });
+      highlightTextInNode(container, { id: 103, quote: "considered", color: "blue" });
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).NodeFilter = prevNodeFilter;
+    }
 
     const mark101 = container!.querySelector('mark[data-annotation-id="101"]');
     const mark102 = container!.querySelector('mark[data-annotation-id="102"]');
@@ -267,11 +253,7 @@ describe('Markdown Export Engine & Text Integrity Validation', () => {
     expect(mark103?.textContent).toBe('considered');
   });
 
-  it('anchors annotations spanning inline formatting tags (em, strong, etc.) across multiple text nodes', () => {
-    const html = renderDashboardHtml('Wallaflare');
-    const match = html.match(/function highlightTextInNode\([\s\S]*?\n    \}/);
-    expect(match).toBeDefined();
-
+  it('anchors annotations spanning inline formatting tags (em, strong, etc.) across multiple text nodes', async () => {
     const dom = new DOMParser().parseFromString(
       '<!DOCTYPE html><html><body><div id="readerBody">' +
       '<p id="p1">Corin opened his velvet tool roll across his thigh. He lifted out his steel tuning fork, its tines stamped with the official mark of the Board of Assay: <em>432 C.P.S.—MUNICIPAL STANDARD PITCH</em>. Beside it lay certified test-slug 74-B, a cylindrical disc of vitrified ceramic with a precisely ground contact face, rated for an acoustic velocity of five thousand one hundred and eighty-four meters per second at twenty degrees Centigrade.</p>' +
@@ -280,167 +262,127 @@ describe('Markdown Export Engine & Text Integrity Validation', () => {
       '</div></body></html>',
       'text/html'
     );
-    const container = dom.getElementById('readerBody');
+    const container = dom.getElementById('readerBody') as unknown as HTMLElement;
 
-    const context = vm.createContext({
-      document: dom,
-      NodeFilter: { SHOW_TEXT: 4 },
-      openHighlightPopover: () => {},
-      console: console,
-      allEntries: [],
-      activeArticleId: null,
-      parseInt: parseInt,
-      String: String,
-      Math: Math,
-      RegExp: RegExp,
-      setTimeout: setTimeout
-    });
+    const prevDoc = (globalThis as any).document;
+    const prevNodeFilter = (globalThis as any).NodeFilter;
+    (globalThis as any).document = dom;
+    (globalThis as any).NodeFilter = { SHOW_TEXT: 4 };
+    try {
+      highlightTextInNode(container, {
+        id: 246,
+        quote: "Corin opened his velvet tool roll across his thigh. He lifted out his steel tuning fork, its tines stamped with the official mark of the Board of Assay: 432 C.P.S.—MUNICIPAL STANDARD PITCH. Beside it lay certified test-slug 74-B, a cylindrical disc of vitrified ceramic with a precisely ground contact face, rated for an acoustic velocity of five thousand one hundred and eighty-four meters per second at twenty degrees Centigrade.",
+        color: "gray",
+        text: "Tuning fork inspection note"
+      });
+      highlightTextInNode(container, {
+        id: 251,
+        quote: 'he yelled out across the slipway. Shouted at an oyster lad he knew: Tell the gulls on Basin Four the tide is fouled. The auditor\'s ledger is open."',
+        color: "gray"
+      });
+      highlightTextInNode(container, {
+        id: 238,
+        quote: "Exactly forty-eight cycles per minute.",
+        color: "yellow"
+      });
 
-    const script = new vm.Script(
-      match![0] + '; var container = document.getElementById("readerBody");' +
-      'highlightTextInNode(container, {' +
-      '  id: 246,' +
-      '  quote: "Corin opened his velvet tool roll across his thigh. He lifted out his steel tuning fork, its tines stamped with the official mark of the Board of Assay: 432 C.P.S.—MUNICIPAL STANDARD PITCH. Beside it lay certified test-slug 74-B, a cylindrical disc of vitrified ceramic with a precisely ground contact face, rated for an acoustic velocity of five thousand one hundred and eighty-four meters per second at twenty degrees Centigrade.",' +
-      '  color: "gray",' +
-      '  text: "Tuning fork inspection note"' +
-      '});' +
-      'highlightTextInNode(container, {' +
-      '  id: 251,' +
-      '  quote: \'he yelled out across the slipway. Shouted at an oyster lad he knew: Tell the gulls on Basin Four the tide is fouled. The auditor\\\'s ledger is open."\',' +
-      '  color: "gray"' +
-      '});' +
-      'highlightTextInNode(container, {' +
-      '  id: 238,' +
-      '  quote: "Exactly forty-eight cycles per minute.",' +
-      '  color: "yellow"' +
-      '});'
-    );
-    script.runInContext(context);
+      // Verify Annotation 246 (spans text before <em>, the <em> itself, and text after <em>)
+      const marks246 = container!.querySelectorAll('mark[data-annotation-id="246"]');
+      expect(marks246.length).toBe(3);
+      expect(marks246[0].textContent).toContain('Corin opened his velvet tool roll');
+      expect(marks246[0].className).toContain('reader-hl-cont-start');
+      expect(marks246[0].className).not.toContain('has-note');
 
-    // Verify Annotation 246 (spans text before <em>, the <em> itself, and text after <em>)
-    const marks246 = container!.querySelectorAll('mark[data-annotation-id="246"]');
-    expect(marks246.length).toBe(3);
-    expect(marks246[0].textContent).toContain('Corin opened his velvet tool roll');
-    expect(marks246[0].className).toContain('reader-hl-cont-start');
-    expect(marks246[0].className).not.toContain('has-note');
+      expect(marks246[1].textContent).toBe('432 C.P.S.—MUNICIPAL STANDARD PITCH');
+      expect(marks246[1].parentElement?.tagName.toLowerCase()).toBe('em');
+      expect(marks246[1].className).toContain('reader-hl-cont-mid');
+      expect(marks246[1].className).not.toContain('has-note');
 
-    expect(marks246[1].textContent).toBe('432 C.P.S.—MUNICIPAL STANDARD PITCH');
-    expect(marks246[1].parentElement?.tagName.toLowerCase()).toBe('em');
-    expect(marks246[1].className).toContain('reader-hl-cont-mid');
-    expect(marks246[1].className).not.toContain('has-note');
+      expect(marks246[2].textContent).toContain('Beside it lay certified test-slug 74-B');
+      expect(marks246[2].className).toContain('reader-hl-cont-end');
+      expect(marks246[2].className).toContain('has-note'); // only the last segment gets the note icon
 
-    expect(marks246[2].textContent).toContain('Beside it lay certified test-slug 74-B');
-    expect(marks246[2].className).toContain('reader-hl-cont-end');
-    expect(marks246[2].className).toContain('has-note'); // only the last segment gets the note icon
+      // Verify Annotation 251 (spans lead text, <em>, and trailing quote without note)
+      const marks251 = container!.querySelectorAll('mark[data-annotation-id="251"]');
+      expect(marks251.length).toBe(3);
+      expect(marks251[0].textContent).toContain('he yelled out across the slipway');
+      expect(marks251[0].className).toContain('reader-hl-cont-start');
+      expect(marks251[0].className).not.toContain('has-note');
 
-    // Verify Annotation 251 (spans lead text, <em>, and trailing quote without note)
-    const marks251 = container!.querySelectorAll('mark[data-annotation-id="251"]');
-    expect(marks251.length).toBe(3);
-    expect(marks251[0].textContent).toContain('he yelled out across the slipway');
-    expect(marks251[0].className).toContain('reader-hl-cont-start');
-    expect(marks251[0].className).not.toContain('has-note');
+      expect(marks251[1].textContent).toBe('Tell the gulls on Basin Four the tide is fouled. The auditor\'s ledger is open.');
+      expect(marks251[1].className).toContain('reader-hl-cont-mid');
+      expect(marks251[1].className).not.toContain('has-note');
 
-    expect(marks251[1].textContent).toBe('Tell the gulls on Basin Four the tide is fouled. The auditor\'s ledger is open.');
-    expect(marks251[1].className).toContain('reader-hl-cont-mid');
-    expect(marks251[1].className).not.toContain('has-note');
+      expect(marks251[2].textContent).toBe('"');
+      expect(marks251[2].className).toContain('reader-hl-cont-end');
+      expect(marks251[2].className).not.toContain('has-note');
 
-    expect(marks251[2].textContent).toBe('"');
-    expect(marks251[2].className).toContain('reader-hl-cont-end');
-    expect(marks251[2].className).not.toContain('has-note');
+      // Verify Annotation 238 (spans outside and inside <strong>)
+      const marks238 = container!.querySelectorAll('mark[data-annotation-id="238"]');
+      expect(marks238.length).toBeGreaterThanOrEqual(2);
+      expect(Array.from(marks238).map(m => m.textContent).join('')).toBe('Exactly forty-eight cycles per minute.');
 
-    // Verify Annotation 238 (spans outside and inside <strong>)
-    const marks238 = container!.querySelectorAll('mark[data-annotation-id="238"]');
-    expect(marks238.length).toBeGreaterThanOrEqual(2);
-    expect(Array.from(marks238).map(m => m.textContent).join('')).toBe('Exactly forty-eight cycles per minute.');
+      // Verify cross-paragraph highlight with newlines in quote
+      const dom2 = new DOMParser().parseFromString(
+        '<!DOCTYPE html><html><body><div id="readerBody">' +
+        '<p>Length of the sharp-crested weir ($L$): exactly 1.20 meters.</p>' +
+        '<p>Water head over the weir plate ($h$): exactly 14.2 centimeters (0.142 meters).</p>' +
+        '</div></body></html>',
+        'text/html'
+      );
+      const container2 = dom2.getElementById('readerBody') as unknown as HTMLElement;
+      (globalThis as any).document = dom2;
+      highlightTextInNode(container2, {
+        id: 147,
+        quote: "Length of the sharp-crested weir ($L$): exactly 1.20 meters.\nWater head over the weir plate ($h$): exactly 14.2 centimeters (0.142 meters).",
+        color: "blue"
+      });
+      const marks147 = container2!.querySelectorAll('mark[data-annotation-id="147"]');
+      expect(marks147.length).toBeGreaterThanOrEqual(2);
 
-    // Verify cross-paragraph highlight with newlines in quote
-    const dom2 = new DOMParser().parseFromString(
-      '<!DOCTYPE html><html><body><div id="readerBody">' +
-      '<p>Length of the sharp-crested weir ($L$): exactly 1.20 meters.</p>' +
-      '<p>Water head over the weir plate ($h$): exactly 14.2 centimeters (0.142 meters).</p>' +
-      '</div></body></html>',
-      'text/html'
-    );
-    const container2 = dom2.getElementById('readerBody');
-    const ctx2 = vm.createContext({
-      document: dom2,
-      NodeFilter: { SHOW_TEXT: 4 },
-      openHighlightPopover: () => {},
-      console: console,
-      allEntries: [],
-      activeArticleId: null,
-      parseInt: parseInt,
-      String: String,
-      Math: Math,
-      RegExp: RegExp
-    });
-    const script2 = new vm.Script(
-      match![0] + '; var container = document.getElementById("readerBody");' +
-      'highlightTextInNode(container, {' +
-      '  id: 147,' +
-      '  quote: "Length of the sharp-crested weir ($L$): exactly 1.20 meters.\\nWater head over the weir plate ($h$): exactly 14.2 centimeters (0.142 meters).",' +
-      '  color: "blue"' +
-      '});'
-    );
-    script2.runInContext(ctx2);
-    const marks147 = container2!.querySelectorAll('mark[data-annotation-id="147"]');
-    expect(marks147.length).toBeGreaterThanOrEqual(2);
-
-    // Verify scrollToAnnotation outlines ALL marks of a multi-node annotation in accent orange
-    const scrollMatch = html.match(/async function scrollToAnnotation\([\s\S]*?\n    \}/);
-    expect(scrollMatch).toBeDefined();
-    context.closeModal = () => {};
-    context.activeModalHighlightsArticleId = null;
-    marks251.forEach(m => (m as any).scrollIntoView = () => {});
-    const scrollScript = new vm.Script(scrollMatch![0] + '; scrollToAnnotation(251);');
-    scrollScript.runInContext(context);
-    marks251.forEach(m => {
-      expect(m.classList.contains('reader-hl-focused')).toBe(true);
-    });
+      // Verify scrollToAnnotation outlines ALL marks of a multi-node annotation in accent orange
+      (globalThis as any).document = dom;
+      marks251.forEach(m => (m as any).scrollIntoView = () => {});
+      await scrollToAnnotation(251);
+      marks251.forEach(m => {
+        expect(m.classList.contains('reader-hl-focused')).toBe(true);
+      });
+    } finally {
+      (globalThis as any).document = prevDoc;
+      (globalThis as any).NodeFilter = prevNodeFilter;
+    }
   });
 
 
 
   it('sorts annotations by document reading order (position) by default and by time when requested', () => {
-    const html = renderDashboardHtml('Wallaflare');
-    
-    // Extract getSortedAnnotations function
-    const match = html.match(/function getSortedAnnotations\([\s\S]*?\n    \}/);
-    expect(match).toBeDefined();
+    const prevDoc = (globalThis as any).document;
+    (globalThis as any).document = { querySelectorAll: () => [] };
+    try {
+      const item = {
+        content: "First paragraph contains beginning facts. Middle section explains key concept. Ending paragraph has the conclusion.",
+        annotations: [
+          { id: 3, quote: "conclusion", created_at: "2026-08-25T10:00:00Z" },
+          { id: 1, quote: "beginning", created_at: "2026-08-25T12:00:00Z" },
+          { id: 2, quote: "key concept", created_at: "2026-08-25T11:00:00Z" }
+        ]
+      };
 
-    const vm = require("node:vm");
-    const context = vm.createContext({
-      document: { querySelectorAll: () => [] },
-      Array: Array,
-      Map: Map,
-      Date: Date,
-      parseInt: parseInt
-    });
+      const byPos = getSortedAnnotations(item, "position");
+      const byTime = getSortedAnnotations(item, "time");
 
-    const item = {
-      content: "First paragraph contains beginning facts. Middle section explains key concept. Ending paragraph has the conclusion.",
-      annotations: [
-        { id: 3, quote: "conclusion", created_at: "2026-08-25T10:00:00Z" },
-        { id: 1, quote: "beginning", created_at: "2026-08-25T12:00:00Z" },
-        { id: 2, quote: "key concept", created_at: "2026-08-25T11:00:00Z" }
-      ]
-    };
+      // By Position: beginning (id 1) -> key concept (id 2) -> conclusion (id 3)
+      expect(byPos[0].id).toBe(1);
+      expect(byPos[1].id).toBe(2);
+      expect(byPos[2].id).toBe(3);
 
-    const script = new vm.Script(match![0] + '; var byPos = getSortedAnnotations(' + JSON.stringify(item) + ', "position"); var byTime = getSortedAnnotations(' + JSON.stringify(item) + ', "time");');
-    script.runInContext(context);
-
-    const byPos = (context as any).byPos;
-    const byTime = (context as any).byTime;
-
-    // By Position: beginning (id 1) -> key concept (id 2) -> conclusion (id 3)
-    expect(byPos[0].id).toBe(1);
-    expect(byPos[1].id).toBe(2);
-    expect(byPos[2].id).toBe(3);
-
-    // By Time (newest first): id 1 (12:00) -> id 2 (11:00) -> id 3 (10:00)
-    expect(byTime[0].id).toBe(1);
-    expect(byTime[1].id).toBe(2);
-    expect(byTime[2].id).toBe(3);
+      // By Time (newest first): id 1 (12:00) -> id 2 (11:00) -> id 3 (10:00)
+      expect(byTime[0].id).toBe(1);
+      expect(byTime[1].id).toBe(2);
+      expect(byTime[2].id).toBe(3);
+    } finally {
+      (globalThis as any).document = prevDoc;
+    }
   });
 
   it('includes Highlights Navigator Modal and Sidebar list components', () => {
@@ -459,39 +401,14 @@ describe('Markdown Export Engine & Text Integrity Validation', () => {
   });
 
   it('formats individual and all notes in a readable manner with quotes and notes', () => {
-    const html = renderDashboardHtml('Wallaflare');
-    const context = vm.createContext({
-      document: {
-        getElementById: () => null,
-        querySelectorAll: () => []
-      },
-      navigator: { clipboard: { writeText: async () => {} } },
-      window: {}
-    });
-
-    const formatSingleMatch = html.match(/function formatAnnotationReadable\([\s\S]*?\n    \}/);
-    const formatAllMatch = html.match(/function formatAllAnnotationsReadable\([\s\S]*?\n    \}/);
-    expect(formatSingleMatch).toBeTruthy();
-    expect(formatAllMatch).toBeTruthy();
-
-    const script = new vm.Script(
-      formatSingleMatch![0] + ';\n' +
-      formatAllMatch![0] + ';\n' +
-      'var s1 = formatAnnotationReadable({ quote: "First quote", text: "First note" });\n' +
-      'var s2 = formatAnnotationReadable({ quote: "\\"Already quoted\\"", text: "" });\n' +
-      'var s3 = formatAnnotationReadable({ quote: "", text: "Unanchored note" });\n' +
-      'var allFormatted = formatAllAnnotationsReadable([\n' +
-      '  { quote: "First quote", text: "First note" },\n' +
-      '  { quote: "Second quote", text: "" },\n' +
-      '  { quote: "", text: "Article note" }\n' +
-      '], "Sample Article Title");'
-    );
-    script.runInContext(context);
-
-    const s1 = (context as any).s1;
-    const s2 = (context as any).s2;
-    const s3 = (context as any).s3;
-    const allFormatted = (context as any).allFormatted;
+    const s1 = formatAnnotationReadable({ quote: "First quote", text: "First note" });
+    const s2 = formatAnnotationReadable({ quote: "\"Already quoted\"", text: "" });
+    const s3 = formatAnnotationReadable({ quote: "", text: "Unanchored note" });
+    const allFormatted = formatAllAnnotationsReadable([
+      { quote: "First quote", text: "First note" },
+      { quote: "Second quote", text: "" },
+      { quote: "", text: "Article note" }
+    ], "Sample Article Title");
 
     expect(s1).toBe('"First quote"\nNote: First note');
     expect(s2).toBe('"Already quoted"');

@@ -13,3 +13,8 @@ migrations_dir = "migrations"
 [vars]
 APP_NAME = "Wallaflare"
 EPUB_MAX_IMAGES = "20"
+
+[alias]
+html2canvas = "./src/shims/empty.ts"
+canvg = "./src/shims/empty.ts"
+dompurify = "./src/shims/empty.ts"

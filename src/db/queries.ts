@@ -1,4 +1,5 @@
 let schemaEnsured = false;
+const CURRENT_SCHEMA_VERSION = 'v2';
 
 function chunkArray<T>(arr: T[], size = 80): T[][] {
   const chunks: T[][] = [];
@@ -21,6 +22,20 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
 export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
   if (schemaEnsured || !db) return;
   try {
+    // Fast-path: 1-query check so warm/existing DBs skip all DDL & ALTER probes on cold isolate start
+    try {
+      const verRow = await db
+        .prepare("SELECT value FROM config WHERE key = 'schema_version' LIMIT 1")
+        .first<{ value: string }>();
+      if (verRow?.value === CURRENT_SCHEMA_VERSION) {
+        schemaEnsured = true;
+        rateLimitsTableEnsured = true;
+        return;
+      }
+    } catch {
+      // config table doesn't exist yet on fresh DB — fall through to full DDL
+    }
+
     const stmts = [
       `CREATE TABLE IF NOT EXISTS entries (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,14 +150,18 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
     try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
 
     schemaEnsured = true;
+    rateLimitsTableEnsured = true;
     await backfillReadingTimesIfNeeded(db);
+    try {
+      await setConfig(db, 'schema_version', CURRENT_SCHEMA_VERSION);
+    } catch {}
   } catch (err) {
     console.error('Error ensuring database schema:', err);
   }
 }
 
 import { EntryRow, WallabagEntry, AnnotationItem, ApiTokenRow, Env } from '../types';
-import { calculateReadingTime } from '../services/extractor';
+import { calculateReadingTime } from '../utils/text';
 
 export interface TagItem {
   id: number;
@@ -159,8 +178,11 @@ export function slugify(text: string): string {
     .replace(/^-+|-+$/g, '') || 'tag';
 }
 
+const ISO_UTC_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
 function formatRfc3339(d?: string | null): string {
   if (!d) return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  if (ISO_UTC_REGEX.test(d)) return d.slice(0, 19) + 'Z';
   const date = new Date(d);
   if (isNaN(date.getTime())) return new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   return date.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -236,6 +258,34 @@ export function sha1Hex(str: string): string {
   return `${toHex(h0)}${toHex(h1)}${toHex(h2)}${toHex(h3)}${toHex(h4)}`;
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&quot;': '"',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&#39;': "'",
+  '&nbsp;': ' ',
+};
+
+function htmlToPlainText(html: string): string {
+  if (!html) return '';
+  let s = html;
+  if (s.includes('<style') || s.includes('<STYLE')) {
+    s = s.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ');
+  }
+  if (s.includes('<script') || s.includes('<SCRIPT')) {
+    s = s.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ');
+  }
+  s = s.replace(/<[^>]+>/g, ' ');
+  if (s.includes('&')) {
+    s = s.replace(/&(quot|amp|lt|gt|#39|nbsp);/g, (m) => HTML_ENTITY_MAP[m] ?? m);
+  }
+  if (s.includes('{"parts":')) {
+    s = s.replace(/\{"parts":[\s\S]*?\}\}\]\}/g, ' ');
+  }
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 export function entryRowToWallabag(
   row: EntryRow,
   tags: TagItem[] = [],
@@ -246,21 +296,7 @@ export function entryRowToWallabag(
   const updatedAt = formatRfc3339(row?.updated_at);
   const publishedAt = row?.published_at ? formatRfc3339(row.published_at) : null;
   const isMetadataOnly = detail === 'metadata';
-  let plainText = isMetadataOnly
-    ? ''
-    : (row?.content || '')
-      .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&quot;/g, '"')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&#39;/g, "'")
-      .replace(/&nbsp;/g, ' ')
-      .replace(/\{"parts":[\s\S]*?\}\}\]\}/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  const plainText = isMetadataOnly ? '' : htmlToPlainText(row?.content || '');
 
   const rawAnnotations = (row as any)?.annotations || [];
   const entryAnnotations = Array.isArray(rawAnnotations)
@@ -1307,6 +1343,7 @@ export interface RateLimitStatus {
   locked: boolean;
   remaining_seconds?: number;
   remaining_minutes?: number;
+  has_record?: boolean;
 }
 
 export const MAX_FAILED_ATTEMPTS = 5;
@@ -1389,7 +1426,8 @@ export async function checkAuthRateLimit(db: D1Database, ip: string, scope: Auth
       return {
         allowed: attemptsLeft > 0,
         attempts_left: attemptsLeft,
-        locked: false
+        locked: false,
+        has_record: Boolean(adminRow),
       };
     }
 
@@ -1423,7 +1461,8 @@ export async function checkAuthRateLimit(db: D1Database, ip: string, scope: Auth
     return {
       allowed: attemptsLeft > 0,
       attempts_left: attemptsLeft,
-      locked: false
+      locked: false,
+      has_record: Boolean(adminRow || opdsRow),
     };
   } catch {
     return { allowed: true, attempts_left: MAX_FAILED_ATTEMPTS, locked: false };
@@ -1893,11 +1932,14 @@ export async function verifyApiToken(
     return { valid: false };
   }
 
-  // Asynchronously update last_used_at
-  db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?')
-    .bind(now, row.id)
-    .run()
-    .catch(() => {});
+  // Throttle last_used_at writes to at most once every 5 minutes per token
+  const lastUsedMs = row.last_used_at ? Date.parse(row.last_used_at) : 0;
+  if (!lastUsedMs || (Date.now() - lastUsedMs) > 5 * 60 * 1000) {
+    db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?')
+      .bind(now, row.id)
+      .run()
+      .catch(() => {});
+  }
 
   return { valid: true, tokenRow: row };
 }

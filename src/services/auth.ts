@@ -31,8 +31,14 @@ export async function createSessionToken(env: Env, secretSeed?: string): Promise
   return `wfl_sess_${hex.substring(0, 32)}`;
 }
 
-export async function validateSessionToken(c: Context<{ Bindings: Env }> | string | undefined | null, env: Env): Promise<boolean> {
-  const isConfigured = await isMasterPasswordConfigured(env.DB, env);
+export async function validateSessionToken(
+  c: Context<{ Bindings: Env }> | string | undefined | null,
+  env: Env,
+  knownConfigured?: boolean
+): Promise<boolean> {
+  const isConfigured = knownConfigured !== undefined
+    ? knownConfigured
+    : await isMasterPasswordConfigured(env.DB, env);
   if (!isConfigured) {
     return true;
   }

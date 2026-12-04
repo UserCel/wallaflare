@@ -1,12 +1,10 @@
 import { Hono } from 'hono';
 import { Env } from '../types';
-import { renderDashboardHtml } from '../views/dashboard';
 import { ICON_192_B64, ICON_512_B64 } from './icons-b64';
-import { KOPLUGIN_ZIP_B64 } from '../views/koplugin-bundle';
 import { getClientSecret, createSessionToken, validateSessionToken } from '../services/auth';
 import { checkAuthRateLimit, recordFailedAuthAttempt, resetAuthRateLimit, timingSafeCompare, verifyMasterPassword, isMasterPasswordConfigured, getApiTokens } from '../db/queries';
 import { getClientIp } from './api';
-import { escapeHtmlText } from '../services/extractor';
+import { escapeHtmlText } from '../utils/text';
 
 export const webRouter = new Hono<{ Bindings: Env }>();
 
@@ -124,12 +122,17 @@ webRouter.get('/img/icon-maskable-512.png', (c) => {
 });
 
 
-webRouter.get('/download/wallaflare.koplugin.zip', (c) => {
+let cachedKopluginZip: Uint8Array | null = null;
+
+webRouter.get('/download/wallaflare.koplugin.zip', async (c) => {
+  if (!cachedKopluginZip) {
+    const { KOPLUGIN_ZIP_B64 } = await import('../views/koplugin-bundle');
+    cachedKopluginZip = Uint8Array.from(atob(KOPLUGIN_ZIP_B64), ch => ch.charCodeAt(0));
+  }
   c.header('Content-Type', 'application/zip');
   c.header('Content-Disposition', 'attachment; filename="wallaflare.koplugin.zip"');
   c.header('Cache-Control', 'public, max-age=3600');
-  const bin = Uint8Array.from(atob(KOPLUGIN_ZIP_B64), ch => ch.charCodeAt(0));
-  return c.body(bin);
+  return c.body(cachedKopluginZip);
 });
 
 webRouter.get('/sw.js', (c) => {
@@ -227,7 +230,10 @@ webRouter.get('/manifest.json', (c) => {
 async function renderWebDashboard(c: any) {
   const appName = c.env?.APP_NAME || 'Wallaflare';
   const hasReadToken = Boolean(c.env?.READ_TOKEN);
-  const isAuthed = await validateSessionToken(c, c.env);
+  const [isAuthed, { renderDashboardHtml }] = await Promise.all([
+    validateSessionToken(c, c.env),
+    import('../views/dashboard'),
+  ]);
   return c.html(renderDashboardHtml(appName, hasReadToken, isAuthed));
 }
 

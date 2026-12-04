@@ -1,10 +1,17 @@
-import { OTA_VERSION } from './ota-bundle';
+import { OTA_VERSION } from './ota-meta';
 import { clientEpubJs } from './epub-client-bundle';
 import { clientDashboardCss, clientDashboardJs } from './dashboard-bundle';
 import { getDashboardHtmlBody } from './dashboard-html';
 
+const resolvedClientDashboardJs = clientDashboardJs.replace(/\${OTA_VERSION}/g, OTA_VERSION);
+const dashboardHtmlCache = new Map<string, string>();
+
 export function renderDashboardHtml(appName: string = 'Wallaflare', hasReadToken: boolean = false, isAuthenticated?: boolean): string {
-  return `<!DOCTYPE html>
+  const cacheKey = `${appName}|${Boolean(hasReadToken)}|${isAuthenticated === true}`;
+  const cached = dashboardHtmlCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  const html = `<!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8">
@@ -41,8 +48,14 @@ ${clientDashboardCss}
 ${getDashboardHtmlBody(appName)}
   <script>
     ${clientEpubJs}
-    ${clientDashboardJs.replace(/\${OTA_VERSION}/g, OTA_VERSION)}
+    ${resolvedClientDashboardJs}
   </script>
 </body>
 </html>`;
+
+  if (dashboardHtmlCache.size >= 16) {
+    dashboardHtmlCache.clear();
+  }
+  dashboardHtmlCache.set(cacheKey, html);
+  return html;
 }

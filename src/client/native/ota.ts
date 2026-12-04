@@ -3,6 +3,7 @@ import { showToast } from "../components/toast";
 
 export let currentMinNativeVersion: string = "1.0.0";
 let isDownloadingOta: boolean = false;
+let otaCheckedThisSession: boolean = false;
 
 export function getAppWebVersion(): string {
   const w = typeof window !== "undefined" ? (window as any) : {};
@@ -46,6 +47,7 @@ export function checkNativeApkVersion(minNative: string): void {
 }
 
 export async function checkCapacitorOtaFromVersion(serverVer: string, minNative?: string): Promise<void> {
+  if (serverVer) otaCheckedThisSession = true;
   if (minNative) checkNativeApkVersion(minNative);
   if (!isCapacitorApp() || isDownloadingOta || !serverVer) return;
   const w = typeof window !== "undefined" ? (window as any) : {};
@@ -109,9 +111,10 @@ export async function initCapacitorOtaUpdater(): Promise<void> {
   if (updater) {
     await updater.notifyAppReady().catch(() => {});
   }
-  try {
-    const serverBase = getEffectiveServerUrl();
-    if (serverBase) {
+  const fetchVersionManifest = async () => {
+    try {
+      const serverBase = getEffectiveServerUrl();
+      if (!serverBase) return;
       const res = await fetch(serverBase + "/api/app/version.json?_t=" + Date.now()).catch(() => null);
       if (res && res.ok) {
         const manifest = await res.json().catch(() => null);
@@ -132,8 +135,26 @@ export async function initCapacitorOtaUpdater(): Promise<void> {
           }
         }
       }
-    }
+    } catch (e) {}
+  };
+
+  let hasStoredToken = false;
+  try {
+    hasStoredToken = Boolean(localStorage.getItem("wf_auth_token") || localStorage.getItem("wf_server_token"));
   } catch (e) {}
+
+  if (hasStoredToken) {
+    // /api/sync.json fires immediately on startup and already returns X-Wallaflare-Web-Version
+    // and X-Wallaflare-Min-Native headers + has_read_token; defer standalone check to avoid
+    // firing 2 concurrent Worker requests on cold start.
+    setTimeout(() => {
+      if (!otaCheckedThisSession) {
+        fetchVersionManifest();
+      }
+    }, 5000);
+  } else {
+    await fetchVersionManifest();
+  }
 }
 
 export function updateVersionDisplay(): void {

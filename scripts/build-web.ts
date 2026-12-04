@@ -29,6 +29,11 @@ if (!fs.existsSync(otaBundlePath)) {
   fs.writeFileSync(otaBundlePath, 'export const OTA_VERSION = "1.0.0"; export const OTA_MIN_NATIVE_VERSION = "1.0.0"; export const OTA_BUNDLE_B64 = ""; export const OTA_CHECKSUM = "";\n', 'utf8');
 }
 
+const otaMetaPath = path.resolve(__dirname, '../src/views/ota-meta.ts');
+if (!fs.existsSync(otaMetaPath)) {
+  fs.writeFileSync(otaMetaPath, 'export const OTA_VERSION = "1.0.0"; export const OTA_MIN_NATIVE_VERSION = "1.0.0"; export const OTA_CHECKSUM = ""; export const KOPLUGIN_VERSION = "1.0.0";\n', 'utf8');
+}
+
 import { buildHtmlBundle } from "./bundle-html";
 import { buildEpubClientBundle } from "./bundle-epub-client";
 import { buildClientBundle } from "./bundle-client";
@@ -87,6 +92,7 @@ export const OTA_CHECKSUM = ${JSON.stringify(contentHash)};
 
   
   // Package KOReader plugin bundle and OTA distribution
+  let kopluginVersion = "1.0.0";
   const pluginDir = path.resolve(__dirname, "../integrations/koreader/wallaflare.koplugin");
   if (fs.existsSync(pluginDir)) {
     const pluginZipObj: Record<string, Uint8Array> = {};
@@ -108,7 +114,7 @@ export const OTA_CHECKSUM = ${JSON.stringify(contentHash)};
     // Extract canonical SemVer version from _meta.lua
     const metaFile = pluginFilesText["_meta.lua"] || "";
     const versionMatch = metaFile.match(/version\s*=\s*["']([^"']+)["']/);
-    const kopluginVersion = versionMatch ? versionMatch[1] : "1.0.0";
+    kopluginVersion = versionMatch ? versionMatch[1] : "1.0.0";
 
     const pluginZipped = fflate.zipSync(pluginZipObj);
     const downloadDir = path.join(wwwDir, "download");
@@ -126,6 +132,15 @@ export const KOPLUGIN_FILES: Record<string, string> = ${JSON.stringify(pluginFil
     fs.writeFileSync(path.resolve(__dirname, "../src/views/koplugin-bundle.ts"), pluginTs, "utf8");
     console.log(`✓ Successfully generated KOReader plugin OTA bundle ${kopluginVersion} (${pluginZipped.length} bytes zipped)`);
   }
+
+  // Generate lightweight src/views/ota-meta.ts (< 300 bytes) for fast Worker cold starts
+  const otaMetaTs = `// Auto-generated lightweight OTA & plugin version metadata
+export const OTA_VERSION = ${JSON.stringify(otaVersion)};
+export const OTA_MIN_NATIVE_VERSION = ${JSON.stringify(minNativeVersion)};
+export const OTA_CHECKSUM = ${JSON.stringify(contentHash)};
+export const KOPLUGIN_VERSION = ${JSON.stringify(kopluginVersion)};
+`;
+  fs.writeFileSync(otaMetaPath, otaMetaTs, 'utf8');
 
   console.log(`✓ Successfully generated www/index.html & OTA bundle ${otaVersion} (${zipped.length} bytes zipped)`);
 }

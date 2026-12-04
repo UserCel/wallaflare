@@ -14,6 +14,15 @@ const shimLinkedomPlugin: esbuild.Plugin = {
         loader: 'js'
       };
     });
+    build.onResolve({ filter: /^(html2canvas|canvg|dompurify)$/ }, (args) => {
+      return { path: args.path, namespace: 'shim-empty' };
+    });
+    build.onLoad({ filter: /.*/, namespace: 'shim-empty' }, () => {
+      return {
+        contents: 'export default {};',
+        loader: 'js'
+      };
+    });
   }
 };
 
