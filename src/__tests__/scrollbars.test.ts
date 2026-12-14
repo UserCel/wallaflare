@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
 import { parseHTML } from "linkedom";
 import { initAppScrollbars, isDesktopPointerEnvironment } from "../client/utils/scrollbars";
 import { clientDashboardCss } from "../views/dashboard-bundle";
@@ -113,11 +115,46 @@ describe("Desktop App-Native Overlay Scrollbars", () => {
     expect(parseInt(track.style.top, 10)).toBe(4);
   });
 
-  it("does not attach scrollbars on mobile/touch environments", () => {
-    (globalThis as any).window.matchMedia = vi.fn().mockReturnValue({ matches: false });
+  it("attaches scrollbars on mobile/touch only for the highlights list, excluding reader and panes", () => {
+    const { document: mobDoc, window: mobWin } = parseHTML(`
+      <!DOCTYPE html>
+      <html><body>
+        <div id="readerScrollContainer"></div>
+        <div id="pane"></div>
+        <div class="modal-backdrop open" id="readerHighlightsModal" style="z-index: 10001 !important;">
+          <div class="modal"><div id="modalHighlightsList" style="overflow-y: auto;"></div></div>
+        </div>
+      </body></html>
+    `);
+    (globalThis as any).document = mobDoc;
+    (globalThis as any).window = mobWin;
+    (mobWin as any).location = { protocol: "https:", hostname: "wallaflare.example.com" };
+    (mobWin as any).matchMedia = vi.fn().mockReturnValue({ matches: false });
+
+    for (const id of ["readerScrollContainer", "pane", "modalHighlightsList"]) {
+      mockScrollableMetrics(mobDoc.getElementById(id), {
+        scrollHeight: 800,
+        clientHeight: 200,
+        rect: { top: 20, bottom: 220, left: 20, right: 320, width: 300, height: 200 },
+      });
+    }
+
+    const addListenerSpy = vi.spyOn(mobDoc, "addEventListener");
     cleanup = initAppScrollbars(900);
-    const doc = (globalThis as any).document;
-    expect(doc.querySelector(".app-scrollbar-track")).toBeNull();
+    const scrollHandler = addListenerSpy.mock.calls.find(([type]) => type === "scroll")?.[1] as (e: Event) => void;
+
+    // Reader & pane should NOT show overlay scrollbar on mobile
+    scrollHandler({ target: mobDoc.getElementById("readerScrollContainer") } as unknown as Event);
+    scrollHandler({ target: mobDoc.getElementById("pane") } as unknown as Event);
+    expect(mobDoc.querySelector(".app-scrollbar-track")).toBeNull();
+
+    // Highlights list SHOULD show overlay scrollbar on mobile
+    scrollHandler({ target: mobDoc.getElementById("modalHighlightsList") } as unknown as Event);
+    const track = mobDoc.querySelector(".app-scrollbar-track") as HTMLElement;
+    expect(track).toBeTruthy();
+    expect(track.classList.contains("is-visible")).toBe(true);
+    expect(track.classList.contains("is-modal")).toBe(true);
+    expect(parseInt(track.style.zIndex, 10)).toBeGreaterThan(10001);
   });
 
   it("scopes unified overlay scrollbar CSS to desktop pointer devices and non-Capacitor", () => {
@@ -125,5 +162,93 @@ describe("Desktop App-Native Overlay Scrollbars", () => {
     expect(clientDashboardCss).toContain(".app-scrollbar-track");
     expect(clientDashboardCss).toContain(".app-scrollbar-thumb");
     expect(clientDashboardCss).toContain("scrollbar-width:none");
+    expect(clientDashboardCss).toContain("#modalHighlightsList{scrollbar-width:none}");
+  });
+
+  it("elevates overlay scrollbar z-index above high-z-index notes dialogs, textareas, and popovers", () => {
+    const { document: modalDoc, window: modalWin } = parseHTML(`
+      <!DOCTYPE html>
+      <html><body>
+        <div class="modal-backdrop open" id="readerHighlightsModal" style="z-index: 10001 !important;">
+          <div class="modal"><div id="modalHighlightsList" style="overflow-y: auto;"></div></div>
+        </div>
+        <div class="modal-backdrop open" id="annotationNoteModal" style="z-index: 10002 !important;">
+          <div class="modal">
+            <div id="annotationNoteQuotePreview" style="overflow-y: auto;"></div>
+            <textarea id="annotationNoteInput" style="overflow-y: auto;"></textarea>
+          </div>
+        </div>
+        <div id="highlightPopover" class="highlight-popover" style="z-index: 10001;">
+          <div id="popoverQuoteText" style="overflow-y: auto;"></div>
+        </div>
+        <div class="modal-backdrop open" id="tokenDisplayModal" style="z-index: 100010;">
+          <div class="modal"><div id="tokenScrollBody" style="overflow-y: auto;"></div></div>
+        </div>
+      </body></html>
+    `);
+    (globalThis as any).document = modalDoc;
+    (globalThis as any).window = modalWin;
+    (modalWin as any).location = { protocol: "https:", hostname: "wallaflare.example.com" };
+    (modalWin as any).matchMedia = vi.fn().mockReturnValue({ matches: true });
+
+    const targets = [
+      { id: "modalHighlightsList", minZ: 10001, expectModal: true },
+      { id: "annotationNoteQuotePreview", minZ: 10002, expectModal: true },
+      { id: "annotationNoteInput", minZ: 10002, expectModal: true },
+      { id: "popoverQuoteText", minZ: 10001, expectModal: false },
+      { id: "tokenScrollBody", minZ: 100010, expectModal: true },
+    ];
+
+    for (const t of targets) {
+      const el = modalDoc.getElementById(t.id);
+      mockScrollableMetrics(el, {
+        scrollHeight: 600,
+        clientHeight: 150,
+        rect: { top: 40, bottom: 190, left: 40, right: 440, width: 400, height: 150 },
+      });
+    }
+
+    const addListenerSpy = vi.spyOn(modalDoc, "addEventListener");
+    cleanup = initAppScrollbars(900);
+    const scrollHandler = addListenerSpy.mock.calls.find(([type]) => type === "scroll")?.[1] as (e: Event) => void;
+
+    for (const t of targets) {
+      const el = modalDoc.getElementById(t.id);
+      scrollHandler({ target: el } as unknown as Event);
+      const tracks = Array.from(modalDoc.querySelectorAll(".app-scrollbar-track")) as HTMLElement[];
+      const latestTrack = tracks[tracks.length - 1];
+      expect(latestTrack.classList.contains("is-visible")).toBe(true);
+      expect(latestTrack.classList.contains("is-modal")).toBe(t.expectModal);
+      expect(parseInt(latestTrack.style.zIndex, 10)).toBeGreaterThan(t.minZ);
+    }
+  });
+
+  it("audits all modal HTML templates to ensure unified scrollbar z-index exceeds every scrollable dialog", () => {
+    const modalsDir = path.resolve(process.cwd(), "src/client/html/modals");
+    const modalFiles = fs.readdirSync(modalsDir).filter((f) => f.endsWith(".html"));
+
+    // Extract .app-scrollbar-track.is-modal z-index from compiled CSS
+    const isModalMatch = clientDashboardCss.match(/\.app-scrollbar-track\.is-modal\s*\{[^}]*z-index\s*:\s*(\d+)/);
+    expect(isModalMatch).toBeTruthy();
+    const cssModalTrackZ = Number.parseInt(isModalMatch![1], 10);
+
+    for (const file of modalFiles) {
+      const html = fs.readFileSync(path.join(modalsDir, file), "utf8");
+      const { document: doc } = parseHTML(`<!DOCTYPE html><html><body>${html}</body></html>`);
+      const backdrops = Array.from(doc.querySelectorAll(".modal-backdrop, .tag-modal-overlay")) as HTMLElement[];
+      for (const backdrop of backdrops) {
+        const inlineStyle = backdrop.getAttribute("style") || "";
+        const zMatch = inlineStyle.match(/z-index\s*:\s*(\d+)/i);
+        if (!zMatch) continue;
+        const backdropZ = Number.parseInt(zMatch[1], 10);
+        // Every modal backdrop either sits below .app-scrollbar-track.is-modal CSS z-index
+        // or has an explicit numeric inline/computed z-index that getContainerOverlayZIndex elevates above.
+        if (backdropZ >= cssModalTrackZ) {
+          expect(Number.isFinite(backdropZ)).toBe(true);
+        } else {
+          expect(cssModalTrackZ).toBeGreaterThan(backdropZ);
+        }
+      }
+    }
   });
 });

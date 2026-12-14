@@ -149,6 +149,38 @@ export function sanitizeArticleDom(doc: any): void {
       }
     }
   });
+
+  normalizeSceneBreaks(doc);
+}
+
+const SCENE_BREAK_REGEX = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,}|(?:~[ \t]*){3,}|(?:=[ \t]*){3,}|(?:[•·●◆◇✦✧❖][ \t]*){3,}|(?:[—–][ \t]*){2,})$/;
+
+/**
+ * Converts standalone text-based scene-break paragraphs/blocks (e.g. `* * * *`,
+ * `---`, `• • •`, `— — —` common on Royal Road and web fiction) into semantic
+ * `<hr>` elements so the reader renders them with its styled divider rule.
+ */
+export function normalizeSceneBreaks(doc: any): void {
+  if (!doc || typeof doc.querySelectorAll !== 'function' || typeof doc.createElement !== 'function') return;
+
+  const candidates = doc.querySelectorAll('p, div, center');
+  candidates.forEach((el: any) => {
+    if (!el.parentNode) return;
+    if (typeof el.closest === 'function' && el.closest('pre, code, blockquote, table')) return;
+
+    // Skip containers that hold media, embeds, or nested block elements
+    if (el.querySelector('img, svg, video, audio, iframe, hr, p, div, ul, ol, table, blockquote, pre, h1, h2, h3, h4, h5, h6')) {
+      return;
+    }
+
+    const rawText = (el.textContent || '').replace(/\u00a0/g, ' ').trim();
+    if (!rawText || rawText.length > 64) return;
+
+    if (SCENE_BREAK_REGEX.test(rawText)) {
+      const hr = doc.createElement('hr');
+      el.parentNode.replaceChild(hr, el);
+    }
+  });
 }
 
 /**

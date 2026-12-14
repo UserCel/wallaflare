@@ -1536,42 +1536,48 @@
         background-color: var(--scrollbar-thumb);
         border-radius: 999px;
       }
-      .app-scrollbar-track {
-        position: fixed;
-        width: 12px;
-        pointer-events: none;
-        opacity: 0;
-        transition: opacity 0.22s ease;
-        z-index: 95;
-        user-select: none;
-      }
-      .app-scrollbar-track.is-visible {
-        opacity: 1;
-        pointer-events: auto;
-      }
-      .app-scrollbar-track.is-modal {
-        z-index: 450;
-      }
-      .app-scrollbar-thumb {
-        position: absolute;
-        top: 0;
-        right: 3px;
-        width: 6px;
-        border-radius: 999px;
-        background-color: var(--scrollbar-thumb);
-        transition: width 0.14s ease, right 0.14s ease, background-color 0.14s ease;
-        cursor: pointer;
-        touch-action: none;
-      }
-      .app-scrollbar-track:hover .app-scrollbar-thumb,
-      .app-scrollbar-track.is-dragging .app-scrollbar-thumb {
-        width: 8px;
-        right: 2px;
-        background-color: var(--scrollbar-thumb-hover);
-      }
-      .app-scrollbar-track.is-dragging .app-scrollbar-thumb {
-        background-color: var(--scrollbar-thumb-active);
-      }
+    }
+    #modalHighlightsList {
+      scrollbar-width: none;
+    }
+    #modalHighlightsList::-webkit-scrollbar {
+      display: none;
+    }
+    .app-scrollbar-track {
+      position: fixed;
+      width: 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.22s ease;
+      z-index: 95;
+      user-select: none;
+    }
+    .app-scrollbar-track.is-visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .app-scrollbar-track.is-modal {
+      z-index: 10020;
+    }
+    .app-scrollbar-thumb {
+      position: absolute;
+      top: 0;
+      right: 3px;
+      width: 6px;
+      border-radius: 999px;
+      background-color: var(--scrollbar-thumb);
+      transition: width 0.14s ease, right 0.14s ease, background-color 0.14s ease;
+      cursor: pointer;
+      touch-action: none;
+    }
+    .app-scrollbar-track:hover .app-scrollbar-thumb,
+    .app-scrollbar-track.is-dragging .app-scrollbar-thumb {
+      width: 8px;
+      right: 2px;
+      background-color: var(--scrollbar-thumb-hover);
+    }
+    .app-scrollbar-track.is-dragging .app-scrollbar-thumb {
+      background-color: var(--scrollbar-thumb-active);
     }
     @keyframes modalFadeIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
     .modal-header { display: flex; align-items: center; justify-content: space-between; }

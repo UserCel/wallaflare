@@ -118,4 +118,41 @@ describe('Site-Specific Cleaning Rules & CSS Hidden Element Stripping', () => {
     expect(ghRes.content).toContain('Repository documentation');
     expect(ghRes.content).not.toContain('zeroclipboard-container');
   });
+
+  it('converts Royal Road text scene breaks (* * * *, ---, • • •, etc.) into semantic <hr> elements', () => {
+    const html = `
+      <!DOCTYPE html>
+      <html>
+      <head><title>Chapter 42 - Royal Road</title></head>
+      <body>
+        <article>
+          <h1>Chapter 42: Scene Breaks</h1>
+          <p>First scene ends with a quiet sigh as the campfire fades.</p>
+          <p style="text-align: center">* * * *</p>
+          <p>Second scene begins in the morning mist.</p>
+          <p><strong>* * *</strong></p>
+          <p>Third scene transitions across the river.</p>
+          <div style="text-align: center"><span>---</span></div>
+          <p>Fourth scene continues with non-breaking spaces.</p>
+          <p>*&nbsp;*&nbsp;*</p>
+          <p>Fifth scene uses em-dashes and bullets.</p>
+          <p>— — —</p>
+          <p>• • •</p>
+          <p>*** Chapter Interlude ***</p>
+          <p>**</p>
+          <pre><p>---</p></pre>
+        </article>
+      </body>
+      </html>
+    `;
+
+    const res = extractArticleFromHtml(html, 'https://www.royalroad.com/fiction/12345/my-story/chapter/67892/chapter-42');
+    const hrCount = (res.content.match(/<hr\b[^>]*>/gi) || []).length;
+    expect(hrCount).toBe(6);
+    expect(res.content).not.toContain('* * * *');
+    expect(res.content).not.toContain('<span>---</span>');
+    expect(res.content).toContain('*** Chapter Interlude ***');
+    expect(res.content).toContain('<p>**</p>');
+    expect(res.content).toContain('<pre><p>---</p></pre>');
+  });
 });

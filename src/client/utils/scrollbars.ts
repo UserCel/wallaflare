@@ -42,6 +42,29 @@ function getReaderTopClearance(containerRectTop: number, el: Element): number {
   return 4;
 }
 
+function getContainerOverlayZIndex(el: Element): number | null {
+  let maxZ = 0;
+  let curr: Element | null = el;
+  while (curr && curr !== document.documentElement && curr !== document.body) {
+    if (typeof window.getComputedStyle === "function") {
+      const rawZ = window.getComputedStyle(curr).zIndex;
+      const parsedZ = rawZ && rawZ !== "auto" ? Number.parseInt(rawZ, 10) : NaN;
+      if (Number.isFinite(parsedZ) && parsedZ > maxZ) {
+        maxZ = parsedZ;
+      }
+    }
+    const inlineZ = (curr as HTMLElement).style?.zIndex;
+    if (inlineZ) {
+      const parsedInline = Number.parseInt(inlineZ, 10);
+      if (Number.isFinite(parsedInline) && parsedInline > maxZ) {
+        maxZ = parsedInline;
+      }
+    }
+    curr = curr.parentElement;
+  }
+  return maxZ > 0 ? maxZ : null;
+}
+
 function updateScrollbarGeometry(el: Element, entry: ScrollbarEntry): boolean {
   if (!el.isConnected) {
     entry.track.classList.remove("is-visible");
@@ -85,6 +108,13 @@ function updateScrollbarGeometry(el: Element, entry: ScrollbarEntry): boolean {
   const inModal = Boolean(el.closest?.(".modal-backdrop, .tag-modal-overlay"));
   entry.track.classList.toggle("is-modal", inModal);
 
+  const overlayZ = getContainerOverlayZIndex(el);
+  if (overlayZ !== null && overlayZ >= 95) {
+    entry.track.style.zIndex = String(overlayZ + 1);
+  } else {
+    entry.track.style.zIndex = "";
+  }
+
   entry.thumb.style.height = `${thumbHeight}px`;
   entry.thumb.style.transform = `translateY(${thumbTop}px)`;
   return true;
@@ -107,16 +137,24 @@ function findScrollableContainer(start: EventTarget | null): Element | null {
   return null;
 }
 
+const MOBILE_SCROLLBAR_IDS = new Set(["modalHighlightsList"]);
+
+function shouldAttachScrollbar(el: Element, isDesktop: boolean): boolean {
+  if (isDesktop) return true;
+  return MOBILE_SCROLLBAR_IDS.has(el.id);
+}
+
 /**
- * Initializes unified, cross-browser app-native overlay scrollbars on desktop.
+ * Initializes unified, cross-browser app-native overlay scrollbars on desktop,
+ * and on mobile/touch environments for specific non-reader lists (e.g. #modalHighlightsList).
  * Renders a consistent custom pill thumb across Chrome and Firefox, clears the
  * reader top bar when visible, and auto-hides after inactivity.
- * Disabled on mobile/touch devices and Capacitor so native OS scrollbars remain untouched.
  */
 export function initAppScrollbars(hideDelayMs: number = SCROLL_HIDE_DELAY_MS): () => void {
-  if (typeof document === "undefined" || !isDesktopPointerEnvironment()) {
+  if (typeof document === "undefined") {
     return () => {};
   }
+  const isDesktop = isDesktopPointerEnvironment();
 
   const entries = new Map<Element, ScrollbarEntry>();
 
@@ -230,10 +268,13 @@ export function initAppScrollbars(hideDelayMs: number = SCROLL_HIDE_DELAY_MS): (
   const handleScroll = (event: Event) => {
     const target = event.target;
     if (!target || typeof (target as Element).classList === "undefined") return;
-    revealScrollbar(target as Element);
+    const el = target as Element;
+    if (!shouldAttachScrollbar(el, isDesktop)) return;
+    revealScrollbar(el);
   };
 
   const handlePointerMove = (event: PointerEvent) => {
+    if (!isDesktop) return;
     const container = findScrollableContainer(event.target);
     if (!container) return;
     const rect = container.getBoundingClientRect();
