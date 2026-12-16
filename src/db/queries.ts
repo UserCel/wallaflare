@@ -1,6 +1,10 @@
 let schemaEnsured = false;
 const CURRENT_SCHEMA_VERSION = 'v3';
 
+export function __resetSchemaCacheForTests(): void {
+  schemaEnsured = false;
+}
+
 function chunkArray<T>(arr: T[], size = 80): T[][] {
   const chunks: T[][] = [];
   for (let i = 0; i < arr.length; i += size) {
@@ -124,8 +128,6 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash)`,
       `CREATE INDEX IF NOT EXISTS idx_entries_url ON entries(url)`,
-      `CREATE INDEX IF NOT EXISTS idx_entries_hashed_url ON entries(hashed_url)`,
-      `CREATE INDEX IF NOT EXISTS idx_entries_revision ON entries(revision)`,
       `CREATE INDEX IF NOT EXISTS idx_entries_domain ON entries(domain_name)`,
       `CREATE INDEX IF NOT EXISTS idx_annotations_entry ON annotations(entry_id)`,
       `CREATE INDEX IF NOT EXISTS idx_entry_tags_tag ON entry_tags(tag_id)`,
@@ -149,9 +151,11 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
     try { await db.prepare('ALTER TABLE sync_state ADD COLUMN instance_id INTEGER NOT NULL DEFAULT 1').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN reading_progress REAL DEFAULT 0').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN revision INTEGER DEFAULT 1').run(); } catch {}
+    try { await db.prepare('CREATE INDEX IF NOT EXISTS idx_entries_revision ON entries(revision)').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN content_revision INTEGER DEFAULT 1').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN bookmark TEXT').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN hashed_url TEXT').run(); } catch {}
+    try { await db.prepare('CREATE INDEX IF NOT EXISTS idx_entries_hashed_url ON entries(hashed_url)').run(); } catch {}
     try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').run(); } catch {}
     try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
 

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import app from '../index';
 import { createMockD1Database } from './mock-db';
 import {
+  __resetSchemaCacheForTests,
   createAnnotation,
   createEntry,
   getConfig,
@@ -242,5 +243,47 @@ describe('Systematic Hardening Regressions (Phases 1–3)', () => {
     expect(metaVer).toBe(bundleVer);
     const html = renderDashboardHtml('Wallaflare');
     expect(html).toContain(`window.WF_BUILD_VERSION = ${JSON.stringify(metaVer)};`);
+  });
+
+  it('upgrades a legacy v2 D1 database missing hashed_url and bookmark without throwing', async () => {
+    const legacyDb = createMockD1Database();
+    // Simulate a live v2 database before hashed_url/bookmark existed
+    await legacyDb.prepare('DROP TABLE IF EXISTS entries').run();
+    await legacyDb.prepare(`
+      CREATE TABLE entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT,
+        title TEXT NOT NULL,
+        content TEXT NOT NULL,
+        preview_picture TEXT,
+        domain_name TEXT,
+        reading_time INTEGER DEFAULT 1,
+        language TEXT DEFAULT 'en',
+        author TEXT,
+        published_at TEXT,
+        is_archived INTEGER DEFAULT 0,
+        is_starred INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        revision INTEGER DEFAULT 1,
+        content_revision INTEGER DEFAULT 1,
+        reading_progress REAL DEFAULT 0
+      )
+    `).run();
+    await legacyDb.prepare("INSERT OR REPLACE INTO config (key, value) VALUES ('schema_version', 'v2')").run();
+    await legacyDb.prepare(
+      "INSERT INTO entries (url, title, content, created_at, updated_at) VALUES ('https://example.com/legacy', 'Legacy', '<p>Hi</p>', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')"
+    ).run();
+
+    __resetSchemaCacheForTests();
+    const res = await app.request('/api/entries.json', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: 'https://example.com/new-post', title: 'New Post', content: '<p>Body</p>' }),
+    }, { DB: legacyDb });
+    expect(res.status).toBe(200);
+    expect(await getConfig(legacyDb, 'schema_version')).toBe('v3');
+    const existsRes = await app.request('/api/entries/exists.json?url=https://example.com/new-post', {}, { DB: legacyDb });
+    expect((await existsRes.json() as any).exists).toBe(true);
   });
 });
