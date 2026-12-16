@@ -323,7 +323,7 @@ export async function handleExportBatchAnthologyEpub(): Promise<void> {
           try {
             const res = await authFetch("/api/entries/" + id + ".json");
             if (res.ok) {
-              const fullItem = await res.json();
+              const fullItem = await res.json() as Record<string, any>;
               item = { ...item, ...fullItem };
             }
           } catch (err) {}
@@ -550,7 +550,7 @@ export async function exportFullLibraryBackupJson(): Promise<void> {
       while (page <= pages) {
         const res = await authFetch("/api/entries.json?page=" + page + "&perPage=100");
         if (!res.ok) break;
-        const data = await res.json();
+        const data = await res.json() as any;
         const batch = Array.isArray(data?._embedded?.items) ? data._embedded.items : [];
         items.push(...batch);
         pages = Number(data?.pages || 1);

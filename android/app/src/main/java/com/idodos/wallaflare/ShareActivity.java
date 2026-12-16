@@ -25,6 +25,7 @@ public class ShareActivity extends Activity {
     private Button btnOpenApp;
     private Button btnOpenArticle;
     private Runnable autoDismissRunnable;
+    private String activeRequestId;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -113,7 +114,8 @@ public class ShareActivity extends Activity {
         final String finalTargetUrl = targetUrl;
         final String finalToken = authToken;
 
-        SaveArticleService.setCallback((articleId, parsedTitle, alreadyExists, addedDateStr, errorMsg) -> {
+        activeRequestId = java.util.UUID.randomUUID().toString();
+        SaveArticleService.registerCallback(activeRequestId, (articleId, parsedTitle, alreadyExists, addedDateStr, errorMsg) -> {
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 spinner.setVisibility(View.GONE);
@@ -165,6 +167,7 @@ public class ShareActivity extends Activity {
         serviceIntent.putExtra("server_url", finalServerUrl);
         serviceIntent.putExtra("token", finalToken);
         serviceIntent.putExtra("target_url", finalTargetUrl);
+        serviceIntent.putExtra("request_id", activeRequestId);
         startService(serviceIntent);
     }
 
@@ -181,6 +184,9 @@ public class ShareActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         cancelAutoDismiss();
-        SaveArticleService.setCallback(null);
+        if (activeRequestId != null) {
+            SaveArticleService.unregisterCallback(activeRequestId);
+            activeRequestId = null;
+        }
     }
 }

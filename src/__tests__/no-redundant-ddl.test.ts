@@ -58,7 +58,7 @@ describe('No Redundant DDL on Migrated Databases', () => {
   it('executes zero CREATE/ALTER TABLE queries on cold isolate when schema_version is current', async () => {
     const baseDb = createMockD1Database();
     // Simulate an already-migrated production database where schema_version is 'v2'
-    await baseDb.prepare("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, ?)").bind('schema_version', 'v2', new Date().toISOString()).run();
+    await baseDb.prepare("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, ?)").bind('schema_version', 'v3', new Date().toISOString()).run();
 
     const { db, ddlQueries } = withDdlSpy(baseDb);
 
@@ -79,7 +79,7 @@ describe('No Redundant DDL on Migrated Databases', () => {
 
   it('executes zero CREATE/ALTER TABLE queries during /api/sync.json on cold isolate', async () => {
     const baseDb = createMockD1Database();
-    await baseDb.prepare("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, ?)").bind('schema_version', 'v2', new Date().toISOString()).run();
+    await baseDb.prepare("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, ?)").bind('schema_version', 'v3', new Date().toISOString()).run();
 
     const { db, ddlQueries } = withDdlSpy(baseDb);
     const { default: app } = await import('../index');

@@ -180,10 +180,13 @@ async function handleFeedRequest(
     order: 'desc',
     page: 1,
     perPage: 50,
+    includeAnnotations: false,
   });
 
-  const entryIds = result.entries.map((e) => e.id);
-  const entryTagsMap = await getAllEntryTagsBatch(c.env.DB, entryIds);
+  const entryTagsMap = new Map<number, any[]>();
+  for (const e of result.entries) {
+    entryTagsMap.set(e.id, (e as any).tags || []);
+  }
 
   const xml = generateRssFeedXml({
     baseUrl,

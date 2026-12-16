@@ -31,7 +31,7 @@ describe('EPUB 3 Generator', () => {
       url: 'https://example.com/tagged',
       domain_name: 'example.com',
       language: 'en',
-      tags: ['Engineering', { id: 1, label: 'Systems', slug: 'systems' }],
+      tags: ['Engineering', { label: 'Systems', slug: 'systems' }],
     });
 
     const unzipped = unzipSync(epubData);

@@ -28,6 +28,7 @@ export function renderDashboardHtml(appName: string = 'Wallaflare', hasReadToken
   <link rel="apple-touch-icon" href="/img/icon-192.png">
   <title>${appName}</title>
   <script>
+    window.WF_BUILD_VERSION = ${JSON.stringify(OTA_VERSION)};
     window.WF_HAS_READ_TOKEN = ${hasReadToken ? 'true' : 'false'};
     try {
       var hasLocalToken = !!(localStorage.getItem('wf_auth_token') || localStorage.getItem('wf_server_token'));

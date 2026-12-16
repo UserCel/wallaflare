@@ -150,7 +150,7 @@ describe('D1 Master Password & Dedicated Feed Token Vault', () => {
         body: JSON.stringify({ current_password: 'old-master-pass-123', new_password: 'short' })
       }, env);
       expect(shortRes.status).toBe(400);
-      const shortJson = await shortRes.json();
+      const shortJson = await shortRes.json() as any;
       expect(shortJson.error).toBe('invalid_password');
 
       // 2. Rejects wrong current password
@@ -168,7 +168,7 @@ describe('D1 Master Password & Dedicated Feed Token Vault', () => {
         body: JSON.stringify({ current_password: 'old-master-pass-123', new_password: 'new-valid-master-password-456' })
       }, env);
       expect(successRes.status).toBe(200);
-      const successJson = await successRes.json();
+      const successJson = await successRes.json() as any;
       expect(successJson.success).toBe(true);
       expect(successRes.headers.get('Set-Cookie')).toContain('PHPSESSID=');
 
@@ -199,7 +199,7 @@ describe('D1 Master Password & Dedicated Feed Token Vault', () => {
         headers: authHeaders
       }, env);
       expect(getRes.status).toBe(200);
-      const getJson = await getRes.json();
+      const getJson = await getRes.json() as any;
       expect(getJson.feed_token).toBe(defaultToken);
       expect(getJson.opds_url).toContain(`/opds?token=${defaultToken}`);
       expect(getJson.rss_urls.all).toContain(`/feed/all?token=${defaultToken}`);
@@ -211,7 +211,7 @@ describe('D1 Master Password & Dedicated Feed Token Vault', () => {
         body: JSON.stringify({ token: 'my-xteink-token' })
       }, env);
       expect(customRes.status).toBe(200);
-      const customJson = await customRes.json();
+      const customJson = await customRes.json() as any;
       expect(customJson.feed_token).toBe('my-xteink-token');
       expect(customJson.opds_url).toContain('?token=my-xteink-token');
 
@@ -234,7 +234,7 @@ describe('D1 Master Password & Dedicated Feed Token Vault', () => {
         body: JSON.stringify({ token: 'regenerate' })
       }, env);
       expect(regenRes.status).toBe(200);
-      const regenJson = await regenRes.json();
+      const regenJson = await regenRes.json() as any;
       expect(regenJson.feed_token).toMatch(/^wf_[a-z0-9]{13}$/);
       expect(regenJson.feed_token).not.toBe('my-xteink-token');
     });
@@ -282,7 +282,7 @@ describe('D1 Master Password & Dedicated Feed Token Vault', () => {
         headers: { 'Cookie': `PHPSESSID=${sessionToken}` }
       }, env);
       expect(authedRes.status).toBe(200);
-      const json = await authedRes.json();
+      const json = await authedRes.json() as any;
       expect(json.success).toBe(true);
       expect(json.feed_token).toMatch(/^wf_/);
     });

@@ -16,10 +16,13 @@ CREATE TABLE IF NOT EXISTS entries (
   updated_at TEXT NOT NULL,
   revision INTEGER NOT NULL DEFAULT 1,
   content_revision INTEGER NOT NULL DEFAULT 1,
-  reading_progress REAL DEFAULT 0
+  reading_progress REAL DEFAULT 0,
+  bookmark TEXT,
+  hashed_url TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_entries_url ON entries(url);
+CREATE INDEX IF NOT EXISTS idx_entries_hashed_url ON entries(hashed_url);
 CREATE INDEX IF NOT EXISTS idx_entries_domain ON entries(domain_name);
 CREATE INDEX IF NOT EXISTS idx_entries_archived ON entries(is_archived);
 CREATE INDEX IF NOT EXISTS idx_entries_starred ON entries(is_starred);
@@ -27,7 +30,6 @@ CREATE INDEX IF NOT EXISTS idx_entries_created ON entries(created_at);
 CREATE INDEX IF NOT EXISTS idx_entries_updated ON entries(updated_at);
 CREATE INDEX IF NOT EXISTS idx_entries_revision ON entries(revision);
 CREATE INDEX IF NOT EXISTS idx_entries_content_revision ON entries(content_revision);
-CREATE INDEX IF NOT EXISTS idx_deleted_entries_rev ON deleted_entries(revision);
 
 -- Tags System
 CREATE TABLE IF NOT EXISTS tags (
@@ -76,7 +78,7 @@ CREATE INDEX IF NOT EXISTS idx_annotations_entry ON annotations(entry_id);
 CREATE TABLE IF NOT EXISTS sync_state (
   id INTEGER PRIMARY KEY,
   revision INTEGER NOT NULL DEFAULT 1,
-  instance_id INTEGER NOT NULL DEFAULT 0,
+  instance_id INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -85,6 +87,8 @@ CREATE TABLE IF NOT EXISTS deleted_entries (
   revision INTEGER NOT NULL,
   deleted_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE INDEX IF NOT EXISTS idx_deleted_entries_rev ON deleted_entries(revision);
 
 -- Site Cookies Vault (Paywall & Logged-In Sites)
 CREATE TABLE IF NOT EXISTS site_cookies (
@@ -122,4 +126,4 @@ CREATE TABLE IF NOT EXISTS config (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-INSERT OR IGNORE INTO sync_state (id, revision, instance_id) VALUES (1, 1, 0);
+INSERT OR IGNORE INTO sync_state (id, revision, instance_id) VALUES (1, 1, 1);

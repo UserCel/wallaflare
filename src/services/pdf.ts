@@ -1,5 +1,8 @@
 import { jsPDF } from 'jspdf';
 import { parseHTML } from 'linkedom';
+import { assertSafePublicUrl } from '../utils/url-safety';
+
+const MAX_PDF_COVER_BYTES = 3 * 1024 * 1024; // 3 MB limit
 
 export interface PdfArticleInput {
   id?: number | string;
@@ -45,9 +48,20 @@ export async function generatePdf(article: PdfArticleInput): Promise<Uint8Array>
   let hasCoverPage = false;
   if (article.preview_picture) {
     try {
-      const imgRes = await fetch(article.preview_picture, { signal: AbortSignal.timeout(4000) });
+      const safeCoverUrl = assertSafePublicUrl(article.preview_picture);
+      const imgRes = await fetch(safeCoverUrl.toString(), { signal: AbortSignal.timeout(4000) });
       if (imgRes.ok) {
+        if (imgRes.url) {
+          assertSafePublicUrl(imgRes.url);
+        }
+        const declaredLen = Number(imgRes.headers.get('content-length') || 0);
+        if (declaredLen > MAX_PDF_COVER_BYTES) {
+          throw new Error('Cover image exceeds 3 MB limit');
+        }
         const imgBuffer = await imgRes.arrayBuffer();
+        if (imgBuffer.byteLength > MAX_PDF_COVER_BYTES) {
+          throw new Error('Cover image exceeds 3 MB limit');
+        }
         let base64 = '';
         const bytes = new Uint8Array(imgBuffer);
         const len = bytes.byteLength;

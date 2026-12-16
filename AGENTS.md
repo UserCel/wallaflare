@@ -93,7 +93,7 @@
 │   │   ├── opds.ts            # OPDS 1.2 Atom XML & OpenSearch description generator
 │   │   ├── epub.ts            # Isomorphic, book-grade EPUB 3 generator (strict XHTML)
 │   │   ├── extractor.ts       # Linkedom readability & DOM sanitizer scraper
-│   │   └── pdf.ts             # 3-section formatted PDF generator (pdf-lib)
+│   │   └── pdf.ts             # 3-section formatted PDF generator (jspdf)
 │   ├── views/
 │   │   ├── dashboard.ts       # Single-page isomorphic dashboard renderer
 │   │   ├── dashboard-html.ts  # Auto-generated HTML bundle (do not edit manually, edit in src/client/html/)

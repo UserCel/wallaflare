@@ -29,6 +29,7 @@ export function createMockD1Database() {
   let currentRev = 1;
   let currentInstanceId = 1780000000000;
   let deletedEntries: Array<{ entry_id: number; revision: number; deleted_at: string }> = [];
+  let siteCookies: any[] = [];
   let configStore: Map<string, { value: string; updated_at: string }> = new Map();
 
   function likeToRegex(pattern: string, hasEscape: boolean): RegExp {
@@ -69,7 +70,9 @@ export function createMockD1Database() {
       { kind: 'domain_name', re: /e?\.?domain_name\s*=\s*\?/g },
       { kind: 'updated_at_gte', re: /e?\.?updated_at\s*>=\s*\?/g },
       { kind: 'revision_gt', re: /e?\.?revision\s*>\s*\?/g },
+      { kind: 'id_gt', re: /\b(?:e\.)?id\s*>\s*\?/g },
       { kind: 'id_in', re: /\b(?:e\.)?id\s+IN\s*\(\s*\?[\s,?]*\)/gi },
+      { kind: 'hashed_url_in', re: /\b(?:e\.)?hashed_url\s+IN\s*\(\s*\?[\s,?]*\)/gi },
       { kind: 'tag_filter', re: /id\s+IN\s*\(\s*SELECT\s+et\.entry_id[\s\S]*?WHERE\s+t\.slug\s+IN\s*\(([^)]+)\)\s+OR\s+(?:LOWER\()?t\.label(?:\))?\s+IN\s*\(([^)]+)\)\s*\)/gi },
       { kind: 'search_like', re: /\(\s*(?:e\.)?title\s+LIKE\s+\?(\s+ESCAPE\s+'\\')?\s+OR\s+(?:e\.)?content\s+LIKE\s+\?(\s+ESCAPE\s+'\\')?\s*\)/gi },
     ];
@@ -77,7 +80,7 @@ export function createMockD1Database() {
     for (const { kind, re } of scanRegexes) {
       let m: RegExpExecArray | null;
       while ((m = re.exec(wherePart)) !== null) {
-        if (kind === 'id_in') {
+        if (kind === 'id_in' || kind === 'hashed_url_in') {
           const count = (m[0].match(/\?/g) || []).length;
           tokens.push({ pos: m.index, len: m[0].length, kind, count });
         } else if (kind === 'tag_filter') {
@@ -113,11 +116,19 @@ export function createMockD1Database() {
       } else if (tok.kind === 'revision_gt') {
         const val = Number(boundParams[paramIdx++]);
         matched = matched.filter(e => (e.revision || 1) > val);
+      } else if (tok.kind === 'id_gt') {
+        const val = Number(boundParams[paramIdx++]);
+        matched = matched.filter(e => e.id > val);
       } else if (tok.kind === 'id_in') {
         const count = tok.count || 0;
         const ids = boundParams.slice(paramIdx, paramIdx + count).map(Number);
         paramIdx += count;
         matched = matched.filter(e => ids.includes(e.id));
+      } else if (tok.kind === 'hashed_url_in') {
+        const count = tok.count || 0;
+        const hashes = boundParams.slice(paramIdx, paramIdx + count).map(v => String(v).toLowerCase());
+        paramIdx += count;
+        matched = matched.filter(e => e.hashed_url && hashes.includes(String(e.hashed_url).toLowerCase()));
       } else if (tok.kind === 'tag_filter') {
         const count = tok.count || 0;
         const half = Math.floor(count / 2);
@@ -208,9 +219,10 @@ export function createMockD1Database() {
             const found = tags.find(t => t.id === id);
             return (found || null) as T;
           }
-          if (query.includes('FROM tags WHERE slug = ? OR label = ?')) {
-            const val = boundParams[0];
-            const found = tags.find(t => t.slug === val || t.label === val);
+          if (query.includes('FROM tags WHERE slug = ? OR label = ?') || query.includes('FROM tags WHERE slug = ? OR LOWER(label) = LOWER(?)')) {
+            const slugVal = String(boundParams[0]).toLowerCase();
+            const labelVal = String(boundParams[1] ?? boundParams[0]).toLowerCase();
+            const found = tags.find(t => t.slug.toLowerCase() === slugVal || t.label.toLowerCase() === labelVal);
             return (found || null) as T;
           }
           if (query.includes('FROM tags WHERE slug = ?')) {
@@ -249,10 +261,15 @@ export function createMockD1Database() {
         },
         async all<T = any>() {
           if (query.includes('FROM site_cookies')) {
-            if (query.includes('is_enabled = 1')) {
-              return { results: siteCookies.filter(c => c.is_enabled === 1) as T[] };
+            const list = query.includes('is_enabled = 1')
+              ? siteCookies.filter(c => c.is_enabled === 1)
+              : [...siteCookies];
+            if (!query.includes('cookie_value')) {
+              return {
+                results: list.map(({ cookie_value: _cv, ...rest }) => rest) as T[]
+              };
             }
-            return { results: [...siteCookies] as T[] };
+            return { results: list as T[] };
           }
           if (query.includes('FROM api_tokens')) {
             return { results: [...apiTokens] as T[] };
@@ -314,8 +331,20 @@ export function createMockD1Database() {
             };
           }
           if (query.includes('SELECT id, content, reading_time FROM entries')) {
+            let matched = [...entries];
+            if (query.includes('WHERE id > ?')) {
+              const minId = Number(boundParams[0] || 0);
+              matched = matched.filter(e => e.id > minId);
+            }
+            matched.sort((a, b) => a.id - b.id);
+            if (query.includes('LIMIT ?') && boundParams.length > 0) {
+              const limit = Number(boundParams[boundParams.length - 1]);
+              if (Number.isFinite(limit) && limit > 0) {
+                matched = matched.slice(0, limit);
+              }
+            }
             return {
-              results: entries.map(e => ({
+              results: matched.map(e => ({
                 id: e.id,
                 content: e.content,
                 reading_time: e.reading_time,
@@ -325,7 +354,7 @@ export function createMockD1Database() {
           if (query.includes('FROM entries') && query.trim().toUpperCase().startsWith('SELECT')) {
             let matched = applyEntriesWhere(entries, query, boundParams);
             if (query.includes('title COLLATE NOCASE ASC') || (query.includes('title COLLATE NOCASE') && query.includes('ASC'))) {
-              matched.sort((a, b) => a.title.localeCompare(b.title));
+              matched.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
             } else if (query.includes('reading_time ASC') || (query.includes('reading_time') && query.includes('ASC'))) {
               matched.sort((a, b) => (a.reading_time || 1) - (b.reading_time || 1));
             } else if (query.includes('reading_time DESC') || (query.includes('reading_time') && query.includes('DESC'))) {
@@ -413,7 +442,26 @@ export function createMockD1Database() {
             return { meta: { changes: 0 } };
           }
           if (query.includes('INSERT INTO entries')) {
-            const newEntry: EntryRow = {
+            const hasHashedUrl = query.includes('hashed_url');
+            const newEntry: EntryRow = hasHashedUrl ? {
+              id: autoId++,
+              url: boundParams[0],
+              hashed_url: boundParams[1],
+              title: boundParams[2],
+              content: boundParams[3],
+              preview_picture: boundParams[4],
+              domain_name: boundParams[5],
+              reading_time: boundParams[6],
+              language: boundParams[7],
+              is_archived: boundParams[8],
+              is_starred: boundParams[9],
+              created_at: boundParams[10],
+              updated_at: boundParams[11],
+              author: boundParams[12] || null,
+              published_at: boundParams[13] || null,
+              revision: boundParams[14] || currentRev,
+              content_revision: 1,
+            } : {
               id: autoId++,
               url: boundParams[0],
               title: boundParams[1],
@@ -433,6 +481,32 @@ export function createMockD1Database() {
             };
             entries.push(newEntry);
             return { meta: { last_row_id: newEntry.id, changes: 1 } };
+          }
+          if (query.includes('INSERT INTO site_cookies')) {
+            const [domain, siteName, cookieValue, revision, createdAt, updatedAt] = boundParams;
+            const existingIdx = siteCookies.findIndex(r => r.domain.toLowerCase() === String(domain).toLowerCase());
+            if (existingIdx >= 0) {
+              siteCookies[existingIdx] = {
+                ...siteCookies[existingIdx],
+                site_name: siteName,
+                cookie_value: cookieValue,
+                is_enabled: 1,
+                revision: revision || 2,
+                updated_at: updatedAt,
+              };
+            } else {
+              siteCookies.push({
+                id: siteCookies.length + 1,
+                domain,
+                site_name: siteName,
+                cookie_value: cookieValue,
+                is_enabled: 1,
+                revision: revision || 2,
+                created_at: createdAt,
+                updated_at: updatedAt,
+              });
+            }
+            return { meta: { changes: 1 } };
           }
           if (query.includes('INSERT OR IGNORE INTO tags')) {
             const label = String(boundParams[0]);
@@ -521,6 +595,7 @@ export function createMockD1Database() {
                 else if (c.startsWith('domain_name = ?')) entry.domain_name = val;
                 else if (c.startsWith('language = ?')) entry.language = val;
                 else if (c.startsWith('url = ?')) entry.url = val;
+                else if (c.startsWith('hashed_url = ?')) entry.hashed_url = val;
                 else if (c.startsWith('is_archived = ?')) entry.is_archived = val;
                 else if (c.startsWith('is_starred = ?')) entry.is_starred = val;
                 else if (c.startsWith('reading_time = ?')) entry.reading_time = val;
@@ -657,12 +732,16 @@ export function createMockD1Database() {
             const label = String(boundParams[0]);
             const initialCount = apiTokens.length;
             const hasTwoMinWindow = query.includes("-2 minutes");
-            const cutoff = Date.now() - 2 * 60 * 1000;
+            const hasBoundCutoff = query.includes("created_at > ?");
+            const cutoffIso = hasBoundCutoff ? String(boundParams[1]) : new Date(Date.now() - 2 * 60 * 1000).toISOString();
             const remaining = apiTokens.filter(t => {
               if (t.label !== label) return true;
+              if (hasBoundCutoff) {
+                return !(t.created_at > cutoffIso);
+              }
               if (hasTwoMinWindow) {
                 const createdMs = new Date(t.created_at).getTime();
-                return Number.isFinite(createdMs) ? createdMs <= cutoff : false;
+                return Number.isFinite(createdMs) ? createdMs <= Date.now() - 2 * 60 * 1000 : false;
               }
               return false;
             });

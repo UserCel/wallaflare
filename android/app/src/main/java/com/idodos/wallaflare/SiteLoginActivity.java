@@ -29,9 +29,11 @@ public class SiteLoginActivity extends Activity {
 
     public interface SiteLoginCallback {
         void onLoginComplete(String domain, String siteName, String cookies);
+        void onLoginCancelled();
     }
 
     private static volatile SiteLoginCallback activeCallback;
+    private boolean completed = false;
 
     public static void setCallback(SiteLoginCallback callback) {
         activeCallback = callback;
@@ -266,7 +268,9 @@ public class SiteLoginActivity extends Activity {
                 .putBoolean(domain.toLowerCase() + "_enabled", true)
                 .apply();
 
+            completed = true;
             SiteLoginCallback cb = activeCallback;
+            activeCallback = null;
             if (cb != null) {
                 cb.onLoginComplete(domain, siteName, cookies);
             }
@@ -290,6 +294,13 @@ public class SiteLoginActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (!completed) {
+            SiteLoginCallback cb = activeCallback;
+            activeCallback = null;
+            if (cb != null) {
+                cb.onLoginCancelled();
+            }
+        }
         if (webView != null) {
             webView.destroy();
         }

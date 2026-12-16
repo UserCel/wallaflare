@@ -264,14 +264,42 @@ describe('Official Wallabag Android App Handshake (fr.gaulupeau.apps.InThePoche)
     expect(entriesData).toHaveProperty('_embedded.items');
   });
 
-  it('serves pure minimal template to app User-Agents without Personal Access Tokens scripts', async () => {
-    // App User-Agent should get clean, unadorned HTML without scripts
-    const appRes = await app.request('/developer', {
+  it('requires valid session on /developer and serves pure minimal template to authenticated app User-Agents without Personal Access Tokens scripts', async () => {
+    // Unauthenticated app User-Agent must be redirected to /login when password is configured
+    const unauthAppRes = await app.request('/developer', {
       headers: { 'User-Agent': APP_UA }
     }, {
       DB: mockDb,
       AUTH_TOKEN: SECRET,
     });
+    expect(unauthAppRes.status).toBe(302);
+    expect(unauthAppRes.headers.get('Location')).toContain('/login');
+
+    // Authenticate via /login_check to obtain valid PHPSESSID
+    const loginRes = await app.request('/login_check', {
+      method: 'POST',
+      headers: {
+        'User-Agent': APP_UA,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: `_username=wallaflare&_password=${encodeURIComponent(SECRET)}`
+    }, {
+      DB: mockDb,
+      AUTH_TOKEN: SECRET,
+    });
+    const sessionCookie = (loginRes.headers.get('Set-Cookie') || '').split(';')[0];
+
+    // Authenticated app User-Agent should get clean, unadorned HTML without scripts
+    const appRes = await app.request('/developer', {
+      headers: {
+        'User-Agent': APP_UA,
+        'Cookie': sessionCookie,
+      }
+    }, {
+      DB: mockDb,
+      AUTH_TOKEN: SECRET,
+    });
+    expect(appRes.status).toBe(200);
     const appHtml = await appRes.text();
     expect(appHtml).not.toContain('Personal Access Tokens');
     expect(appHtml).not.toContain('<script>');
@@ -281,10 +309,11 @@ describe('Official Wallabag Android App Handshake (fr.gaulupeau.apps.InThePoche)
     const webRes = await app.request('/developer', {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36',
+        'Cookie': sessionCookie,
       }
     }, {
       DB: mockDb,
-      AUTH_TOKEN: '', // open mode for browser inspection
+      AUTH_TOKEN: SECRET,
     });
     const webHtml = await webRes.text();
     expect(webHtml).toContain('Personal Access Tokens');

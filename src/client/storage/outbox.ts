@@ -178,7 +178,7 @@ export async function processOutboxMutations(): Promise<void> {
           });
           handleResponseStatus(res);
           if (res.ok) {
-            const saved = await res.json().catch(() => null);
+            const saved = await res.json().catch(() => null) as any;
             if (saved && saved.id) {
               const w = typeof window !== "undefined" ? (window as any) : {};
               if (Array.isArray(w.allEntries) && mut.payload.localId !== undefined) {
@@ -208,7 +208,7 @@ export async function processOutboxMutations(): Promise<void> {
           });
           handleResponseStatus(res);
           if (res.ok) {
-            const saved = await res.json().catch(() => null);
+            const saved = await res.json().catch(() => null) as any;
             if (saved && saved.id && mut.payload.tempId) {
               // Rewrite any queued patch/delete referencing the temporary annotation ID
               const rewritten = getPendingMutations().map(m => {
@@ -251,7 +251,8 @@ export async function processOutboxMutations(): Promise<void> {
           });
           handleResponseStatus(res);
         } else if (mut.action === "rename_global_tag") {
-          const res = await authFetch("/api/tags/" + encodeURIComponent(mut.payload.oldTag) + ".json", {
+          const tagTarget = mut.payload.id ?? mut.payload.oldTag;
+          const res = await authFetch("/api/tags/" + encodeURIComponent(String(tagTarget)) + ".json", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ label: mut.payload.newTag })

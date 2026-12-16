@@ -1019,9 +1019,9 @@ describe('Wallabag v2 Batch Operations', () => {
       body: JSON.stringify({ url: 'https://example.com/batch-del-3', title: 'Batch Delete 3' })
     }, { DB: mockDb });
 
-    const item1 = await res1.json();
-    const item2 = await res2.json();
-    const item3 = await res3.json();
+    const item1 = await res1.json() as any;
+    const item2 = await res2.json() as any;
+    const item3 = await res3.json() as any;
 
     // 2. Mass delete item1 and item2 in one call
     const delBatchRes = await app.request('/api/entries/list.json', {
@@ -1031,7 +1031,7 @@ describe('Wallabag v2 Batch Operations', () => {
     }, { DB: mockDb });
 
     expect(delBatchRes.status).toBe(200);
-    const delData = await delBatchRes.json();
+    const delData = await delBatchRes.json() as any;
     expect(delData.success).toBe(true);
     expect(delData.count).toBe(2);
 
@@ -1056,8 +1056,8 @@ describe('Wallabag v2 Batch Operations', () => {
       body: JSON.stringify({ url: 'https://example.com/batch-patch-2', title: 'Batch Patch 2' })
     }, { DB: mockDb });
 
-    const item1 = await res1.json();
-    const item2 = await res2.json();
+    const item1 = await res1.json() as any;
+    const item2 = await res2.json() as any;
 
     // Mass star both entries
     const patchRes = await app.request('/api/entries/list.json', {
@@ -1067,12 +1067,12 @@ describe('Wallabag v2 Batch Operations', () => {
     }, { DB: mockDb });
 
     expect(patchRes.status).toBe(200);
-    const patchData = await patchRes.json();
+    const patchData = await patchRes.json() as any;
     expect(patchData.success).toBe(true);
     expect(patchData.count).toBe(2);
 
     const check1 = await app.request(`/api/entries/${item1.id}.json`, {}, { DB: mockDb });
-    const updated1 = await check1.json();
+    const updated1 = await check1.json() as any;
     expect(updated1.is_starred).toBe(1);
     expect(updated1.is_archived).toBe(1);
   });
@@ -1089,8 +1089,8 @@ describe('Wallabag v2 Batch Operations', () => {
       body: JSON.stringify({ url: 'https://example.com/batch-tag-2', title: 'Batch Tag 2' })
     }, { DB: mockDb });
 
-    const item1 = await res1.json();
-    const item2 = await res2.json();
+    const item1 = await res1.json() as any;
+    const item2 = await res2.json() as any;
 
     // Mass add tag "bulk-test"
     const addTagsRes = await app.request('/api/entries/tags/lists.json', {
@@ -1103,7 +1103,7 @@ describe('Wallabag v2 Batch Operations', () => {
 
     // Verify tag added to item1
     const checkTags1 = await app.request(`/api/entries/${item1.id}/tags.json`, {}, { DB: mockDb });
-    const tags1 = await checkTags1.json();
+    const tags1 = await checkTags1.json() as any;
     expect(tags1.some((t: any) => t.slug === 'bulk-test')).toBe(true);
 
     // Mass remove tag "bulk-test"
@@ -1116,7 +1116,7 @@ describe('Wallabag v2 Batch Operations', () => {
     expect(removeTagsRes.status).toBe(200);
 
     const checkTagsAfter = await app.request(`/api/entries/${item1.id}/tags.json`, {}, { DB: mockDb });
-    const tagsAfter = await checkTagsAfter.json();
+    const tagsAfter = await checkTagsAfter.json() as any;
     expect(tagsAfter.some((t: any) => t.slug === 'bulk-test')).toBe(false);
   });
 });
@@ -1140,9 +1140,21 @@ describe("Developer Page & OAuth Client Secret Security", () => {
   });
 
   it("serves developer page to Wallabag mobile/client apps on GET /developer and /developer/client/create for auto-configuration", async () => {
-    // 1. App client with OkHttp User-Agent accessing /developer
+    // 0. Authenticate via /login_check to obtain valid PHPSESSID
+    const loginRes = await app.request("/login_check", {
+      method: "POST",
+      headers: { "User-Agent": "okhttp/4.9.2", "Content-Type": "application/x-www-form-urlencoded" },
+      body: `_username=wallaflare&_password=${encodeURIComponent(SECRET)}`
+    }, {
+      DB: mockDb,
+      AUTH_TOKEN: SECRET,
+    });
+    expect(loginRes.status).toBe(302);
+    const sessionCookie = (loginRes.headers.get("Set-Cookie") || "").split(";")[0];
+
+    // 1. App client with OkHttp User-Agent accessing /developer with valid session
     const okhttpRes = await app.request("/developer", {
-      headers: { "User-Agent": "okhttp/4.9.2" }
+      headers: { "User-Agent": "okhttp/4.9.2", "Cookie": sessionCookie }
     }, {
       DB: mockDb,
       AUTH_TOKEN: SECRET,
@@ -1155,7 +1167,7 @@ describe("Developer Page & OAuth Client Secret Security", () => {
 
     // 2. Client registration scraper accessing /developer/client/create
     const createRes = await app.request("/developer/client/create", {
-      headers: { "User-Agent": "okhttp/4.9.2" }
+      headers: { "User-Agent": "okhttp/4.9.2", "Cookie": sessionCookie }
     }, {
       DB: mockDb,
       AUTH_TOKEN: SECRET,
@@ -1168,7 +1180,7 @@ describe("Developer Page & OAuth Client Secret Security", () => {
     // 3. Submitting POST /developer/client/create redirects to /developer
     const postCreateRes = await app.request("/developer/client/create", {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "okhttp/4.9.2" },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": "okhttp/4.9.2", "Cookie": sessionCookie },
       body: "client%5Bname%5D=Android+app&client%5Bredirect_uris%5D%5B0%5D=http%3A%2F%2Flocalhost&client%5B_token%5D=wallaflare_client_token_999"
     }, {
       DB: mockDb,
@@ -1179,7 +1191,7 @@ describe("Developer Page & OAuth Client Secret Security", () => {
 
     // 4. Verify developer page has the client credentials and exactly one ul.collapsible
     const devCreatedRes = await app.request("/developer", {
-      headers: { "User-Agent": "okhttp/4.9.2" }
+      headers: { "User-Agent": "okhttp/4.9.2", "Cookie": sessionCookie }
     }, {
       DB: mockDb,
       AUTH_TOKEN: SECRET,
@@ -1807,7 +1819,7 @@ describe("Capacitor Android OTA Endpoints", () => {
     const data = await res.json<any>();
     expect(data.version).toBeDefined();
     expect(data.min_native_version).toBeDefined();
-    expect(data.min_native_version).toBe("1.3.4");
+    expect(data.min_native_version).toBe("1.3.5");
     expect(data.url).toBe("/api/app/bundle.zip");
     expect(data.checksum).toBeDefined();
   });

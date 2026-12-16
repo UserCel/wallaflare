@@ -240,14 +240,12 @@ async function handleAcquisitionFeed(
     perPage: limit,
     sort: 'created',
     order: 'desc',
+    includeAnnotations: false,
   });
 
-  const entryIds = result.entries.map((e) => e.id);
-  let entryTagsMap: Map<number, any[]> | undefined;
-  if (entryIds.length > 0) {
-    try {
-      entryTagsMap = await getAllEntryTagsBatch(c.env.DB, entryIds);
-    } catch {}
+  const entryTagsMap = new Map<number, any[]>();
+  for (const e of result.entries) {
+    entryTagsMap.set(e.id, (e as any).tags || []);
   }
 
   const xml = generateAcquisitionFeedXml({
@@ -368,7 +366,7 @@ opdsRouter.get('/opds/download/:id', async (c) => {
   const safeAsciiFilename = rawTitle.replace(/[^\w\s.-]/g, '').trim().replace(/\s+/g, '_') || `article_${entry.id}`;
   const encodedUtf8Filename = encodeURIComponent(`${rawTitle}.epub`);
 
-  return new Response(epubBytes, {
+  return new Response(epubBytes as BodyInit, {
     status: 200,
     headers: {
       'Content-Type': 'application/epub+zip',
@@ -421,7 +419,7 @@ opdsRouter.get('/opds/digest.epub', async (c) => {
 
   const safeFilename = `wallaflare_unread_digest_${dateStr}.epub`;
 
-  return new Response(epubBytes, {
+  return new Response(epubBytes as BodyInit, {
     status: 200,
     headers: {
       'Content-Type': 'application/epub+zip',

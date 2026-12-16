@@ -408,7 +408,7 @@ describe('Route Security Audit: dynamic unauthenticated sweep across all Hono ro
 
   it('rejects unauthenticated requests on every non-public route (catches missing auth middleware)', async () => {
     const auditSecret = 'audit-master-secret-999';
-    const mockDb = createMockD1Database();
+    const mockDb = createMockD1Database() as any;
     // Seed a recognizable article title to ensure public shell routes never leak DB content
     mockDb._entries.push({
       id: 1,
@@ -481,7 +481,7 @@ describe('Route Security Audit: dynamic unauthenticated sweep across all Hono ro
 
   it('rejects bogus Bearer tokens and raw master password on all protected /api, /opds, and /feed routes', async () => {
     const auditSecret = 'audit-master-secret-999';
-    const mockDb = createMockD1Database();
+    const mockDb = createMockD1Database() as any;
     const auditEnv = { DB: mockDb, AUTH_TOKEN: auditSecret, READ_TOKEN: 'audit_read_token_123' };
 
     const routes = getUniqueRoutes().filter(

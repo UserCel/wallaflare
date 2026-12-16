@@ -319,7 +319,7 @@ describe('RSS 2.0 Feed Syndication (/feed)', () => {
   it('splits CDATA ]]> safely, guards invalid dates, supports Basic Auth token:, and returns working /api/feed-token URLs', async () => {
     const AUTH_TOKEN = 'admin-pass';
     const READ_TOKEN = 'feed-secret-999';
-    const mockDb = createSharedMockDb();
+    const mockDb = createSharedMockDb() as any;
     mockDb._entries.push({
       id: 1,
       url: 'https://example.com/cdata',

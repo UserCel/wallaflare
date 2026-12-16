@@ -25,7 +25,6 @@ describe('Dashboard HTML & Client Script Syntax Validation', () => {
         try {
           new vm.Script(scriptContent, {
             filename: 'dashboard-inline-script.js',
-            displayErrors: true,
           });
         } catch (err: any) {
           throw new Error(`Syntax error in dashboard inline script: ${err.message}\n${err.stack}`);
@@ -51,7 +50,7 @@ describe('Dashboard HTML & Client Script Syntax Validation', () => {
     ];
 
     // Incoming delta sync payload with deleted_ids and empty entries
-    const deltaSyncPayload = {
+    const deltaSyncPayload: any = {
       up_to_date: false,
       sync_rev: 205,
       entries: [],
@@ -162,7 +161,7 @@ describe('3-Pane Desktop Workspace & Typography Popover Architecture', () => {
     ];
 
     // Incoming delta sync payload with deleted_ids and empty entries
-    const deltaSyncPayload = {
+    const deltaSyncPayload: any = {
       up_to_date: false,
       sync_rev: 205,
       entries: [],
@@ -776,7 +775,7 @@ describe('Markdown Export Engine & Text Integrity Validation', () => {
     ];
 
     // Incoming delta sync payload with deleted_ids and empty entries
-    const deltaSyncPayload = {
+    const deltaSyncPayload: any = {
       up_to_date: false,
       sync_rev: 205,
       entries: [],

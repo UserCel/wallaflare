@@ -2,6 +2,7 @@ import { applySiteSpecificRules } from './site-rules';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { calculateReadingTime, escapeHtmlText, extractDomain } from '../utils/text';
+import { assertSafePublicUrl } from '../utils/url-safety';
 
 export { calculateReadingTime, escapeHtmlText, extractDomain };
 
@@ -808,10 +809,7 @@ async function readTextWithLimit(response: Response, maxBytes: number): Promise<
 }
 
 export async function extractArticleFromUrl(url: string, cookies?: string): Promise<ExtractedArticle> {
-  const parsedUrl = new URL(url);
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new Error(`Unsupported URL protocol: ${parsedUrl.protocol}`);
-  }
+  const parsedUrl = assertSafePublicUrl(url);
 
   const headers: Record<string, string> = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 Wallaflare/1.0',
@@ -833,6 +831,10 @@ export async function extractArticleFromUrl(url: string, cookies?: string): Prom
     throw new Error(`Failed to fetch article from ${url}: HTTP ${response.status}`);
   }
 
+  if (response.url) {
+    assertSafePublicUrl(response.url);
+  }
+
   const contentType = (response.headers.get('content-type') || '').toLowerCase();
   if (contentType && !/(text\/|application\/(xhtml\+xml|xml|json))/.test(contentType)) {
     throw new Error(`Unsupported content type from ${url}: ${contentType}`);
@@ -845,10 +847,7 @@ export async function extractArticleFromUrl(url: string, cookies?: string): Prom
 
 export async function extractCoverImageFromUrl(url: string): Promise<string | null> {
   try {
-    const parsedUrl = new URL(url);
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      return null;
-    }
+    const parsedUrl = assertSafePublicUrl(url);
     const res = await fetch(parsedUrl.toString(), {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -858,6 +857,9 @@ export async function extractCoverImageFromUrl(url: string): Promise<string | nu
       signal: AbortSignal.timeout(3500)
     });
     if (!res.ok) return null;
+    if (res.url) {
+      assertSafePublicUrl(res.url);
+    }
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (ct && !/(text\/html|application\/xhtml\+xml)/.test(ct)) return null;
     const html = await readTextWithLimit(res, 256 * 1024);

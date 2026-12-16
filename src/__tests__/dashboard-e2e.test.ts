@@ -21,10 +21,10 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
     }).listen(0);
     const port = (server.address() as any).port;
 
-    let executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
+    let executablePath: string | undefined = process.env.PUPPETEER_EXECUTABLE_PATH;
     if (!executablePath) {
       try {
-        const bundled = puppeteer.executablePath();
+        const bundled = await Promise.resolve(puppeteer.executablePath());
         if (bundled && fs.existsSync(bundled)) {
           executablePath = bundled;
         }
@@ -351,8 +351,8 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
       return { matchedCount, matchedTitle };
     });
 
-    expect(searchCheck.matchedCount).toBe(1);
-    expect(searchCheck.matchedTitle).toBe("Second Starred Note");
+    expect((searchCheck as any).matchedCount).toBe(1);
+    expect((searchCheck as any).matchedTitle).toBe("Second Starred Note");
   });
 
   it("handles multi-card batch selection and batch action UI toggle", async () => {
@@ -1146,7 +1146,7 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
       window.dispatchEvent(new PopStateEvent("popstate"));
 
       // Speed Reader should be closed, but article 101 MUST remain open!
-      const speedClosedAfterBack = !speedModal?.classList.contains("open") && speedModal.style.display === "none";
+      const speedClosedAfterBack = !speedModal?.classList.contains("open") && speedModal?.style.display === "none";
       const articleStillOpenAfterSpeedBack = w.activeArticleId === 101;
 
       // 4. Open Settings modal

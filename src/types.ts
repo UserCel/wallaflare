@@ -31,9 +31,17 @@ export interface ArticleBookmark {
   updated_at: string;
 }
 
+export interface TagItem {
+  id: number;
+  label: string;
+  slug: string;
+  entry_count?: number;
+}
+
 export interface EntryRow {
   id: number;
   url: string | null;
+  hashed_url?: string | null;
   title: string | null;
   content: string | null;
   preview_picture: string | null;
@@ -45,11 +53,13 @@ export interface EntryRow {
   is_starred: number;
   created_at: string;
   updated_at: string;
-  published_at?: string;
+  published_at?: string | null;
   revision?: number;
   content_revision?: number;
   bookmark?: string | null;
   reading_progress?: number;
+  tags?: TagItem[];
+  annotations?: AnnotationItem[];
 }
 
 export interface WallabagEntry {
@@ -74,6 +84,7 @@ export interface WallabagEntry {
   updated_at: string;
   published_at: string | null;
   published_by: string[];
+  author?: string | null;
   reading_time: number;
   domain_name: string;
   preview_picture: string | null;
@@ -85,6 +96,7 @@ export interface WallabagEntry {
   reading_progress?: number;
   origin_url?: string | null;
   revision?: number;
+  content_revision?: number;
 }
 
 export interface ApiTokenRow {

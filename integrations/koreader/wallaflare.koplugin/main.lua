@@ -34,7 +34,7 @@ local Annotations = package.loaded["annotations"] or dofile(plugin_dir .. "/anno
 local Wallaflare = WidgetContainer:extend{
     name = "wallaflare",
     is_doc_only = false,
-    version = "1.1.1",
+    version = "1.1.2",
 }
 
 local function getPluginDir()
@@ -693,6 +693,28 @@ function Wallaflare:promptForceReinstallPlugin()
         end,
     }
     UIManager:show(confirm)
+end
+
+function Wallaflare:promptPluginUpdateIfNewer(latest_ver)
+    if not latest_ver or type(latest_ver) ~= "string" or latest_ver == "" then return false end
+    if Api.compareSemVer(latest_ver, self.version) <= 0 then return false end
+    if self.prompted_plugin_version == latest_ver then return false end
+    self.prompted_plugin_version = latest_ver
+
+    local confirm = ConfirmBox:new{
+        text = string.format(
+            _("Wallaflare Plugin Update Available\n\nA new version (%s) is available on your server.\nYour current version is %s.\n\nWould you like to install the update now?"),
+            tostring(latest_ver),
+            self.version
+        ),
+        ok_text = _("Update Now"),
+        cancel_text = _("Later"),
+        ok_callback = function()
+            self:installPluginUpdate(latest_ver)
+        end,
+    }
+    UIManager:show(confirm)
+    return true
 end
 
 function Wallaflare:checkForPluginUpdate(is_manual)
@@ -1884,6 +1906,10 @@ function Wallaflare:applySyncPayload(data, server_instance, progress_info, uploa
                 end
             end)
         end)
+    end
+
+    if data.koplugin_version then
+        self:promptPluginUpdateIfNewer(data.koplugin_version)
     end
 end
 

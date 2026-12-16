@@ -539,7 +539,7 @@ describe('OPDS 1.2 Catalog Engine (KOReader & Crosspoint Compatibility)', () => 
   it('does not double-escape &amp;amp; in pagination links, honors ?limit=, supports Basic Auth token:, and strips control chars/bad dates', async () => {
     const AUTH_SECRET = 'admin-secret';
     const READ_SECRET = 'opds_token_123';
-    const mockDb = createSharedMockDb();
+    const mockDb = createSharedMockDb() as any;
     for (let i = 1; i <= 7; i++) {
       mockDb._entries.push({
         id: i,

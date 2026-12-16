@@ -1,5 +1,6 @@
 import { zipSync, strToU8 } from 'fflate';
 import { parseHTML } from 'linkedom';
+import { assertSafePublicUrl } from '../utils/url-safety';
 
 export { zipSync, strToU8 };
 
@@ -236,6 +237,7 @@ async function fetchImageBytes(
       signal: controller.signal,
     };
     if (!isBrowser) {
+      assertSafePublicUrl(targetUrl);
       fetchOptions.cf = {
         cacheTtl: 86400,
         cacheEverything: true,
@@ -246,6 +248,9 @@ async function fetchImageBytes(
     clearTimeout(timeoutId);
 
     if (!res.ok) return null;
+    if (!isBrowser && res.url) {
+      assertSafePublicUrl(res.url);
+    }
 
     const declaredLen = Number(res.headers.get('content-length') || 0);
     if (declaredLen > MAX_IMAGE_BYTES) return null;
@@ -836,7 +841,7 @@ img.cover-img {
 
 export async function generateEpubBlob(article: EpubArticleInput, options?: EpubOptions): Promise<Blob> {
   const bytes = await generateEpub(article, options);
-  return new Blob([bytes], { type: 'application/epub+zip' });
+  return new Blob([bytes as BlobPart], { type: 'application/epub+zip' });
 }
 
 export async function generateDigestEpub(
@@ -1154,5 +1159,5 @@ export async function generateDigestEpubBlob(
   options: DigestOptions = {}
 ): Promise<Blob> {
   const bytes = await generateDigestEpub(articles, options);
-  return new Blob([bytes], { type: 'application/epub+zip' });
+  return new Blob([bytes as BlobPart], { type: 'application/epub+zip' });
 }

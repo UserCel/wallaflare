@@ -32,32 +32,92 @@ function Api.normalizeUrl(url)
     return url
 end
 
+local function escapeJsonString(s)
+    local out = s:gsub('[\\"%c]', function(c)
+        local b = string.byte(c)
+        if c == '\\' then return '\\\\'
+        elseif c == '"' then return '\\"'
+        elseif b == 8 then return '\\b'
+        elseif b == 12 then return '\\f'
+        elseif b == 10 then return '\\n'
+        elseif b == 13 then return '\\r'
+        elseif b == 9 then return '\\t'
+        else return string.format('\\u%04x', b)
+        end
+    end)
+    return '"' .. out .. '"'
+end
+
+local function isSequentialArray(tbl)
+    local count = 0
+    for k, _ in pairs(tbl) do
+        if type(k) ~= "number" or k <= 0 or math.floor(k) ~= k then
+            return false, 0
+        end
+        count = count + 1
+    end
+    if count == 0 then
+        return false, 0
+    end
+    for i = 1, count do
+        if tbl[i] == nil then
+            return false, 0
+        end
+    end
+    return true, count
+end
+
 function Api.jsonEncode(tbl)
     if JSON and JSON.encode then
         local ok, res = pcall(JSON.encode, tbl)
         if ok and res then return res end
     end
-    -- Minimal fallback JSON serializer for simple tables
+    -- Hardened fallback JSON serializer
+    if tbl == nil then
+        return "null"
+    end
     if type(tbl) ~= "table" then
         if type(tbl) == "string" then
-            return string.format("%q", tbl):gsub("\\\n", "\\n")
-        else
+            return escapeJsonString(tbl)
+        elseif type(tbl) == "boolean" or type(tbl) == "number" then
             return tostring(tbl)
+        else
+            return escapeJsonString(tostring(tbl))
         end
     end
     local parts = {}
-    local is_array = (#tbl > 0)
+    local is_array, arr_len = isSequentialArray(tbl)
     if is_array then
-        for _, v in ipairs(tbl) do
-            table.insert(parts, Api.jsonEncode(v))
+        for i = 1, arr_len do
+            table.insert(parts, Api.jsonEncode(tbl[i]))
         end
         return "[" .. table.concat(parts, ",") .. "]"
     else
         for k, v in pairs(tbl) do
-            table.insert(parts, string.format("%q", tostring(k)) .. ":" .. Api.jsonEncode(v))
+            table.insert(parts, escapeJsonString(tostring(k)) .. ":" .. Api.jsonEncode(v))
         end
         return "{" .. table.concat(parts, ",") .. "}"
     end
+end
+
+function Api.compareSemVer(a, b)
+    local function parse(v)
+        local nums = {}
+        for part in tostring(v or "0.0.0"):gmatch("(%d+)") do
+            table.insert(nums, tonumber(part) or 0)
+        end
+        return nums
+    end
+    local pa = parse(a)
+    local pb = parse(b)
+    local len = math.max(#pa, #pb, 3)
+    for i = 1, len do
+        local na = pa[i] or 0
+        local nb = pb[i] or 0
+        if na > nb then return 1 end
+        if na < nb then return -1 end
+    end
+    return 0
 end
 
 function Api.request(opts)
@@ -231,7 +291,7 @@ function Api.checkPluginUpdate(server_url, auth_token, current_version)
         return false, nil, err or "Invalid version response"
     end
 
-    local is_newer = res.version ~= current_version
+    local is_newer = Api.compareSemVer(res.version, current_version) > 0
     return is_newer, res.version, res
 end
 
@@ -252,9 +312,6 @@ end
 function Api.downloadEpub(server_url, auth_token, entry_id, target_filepath)
     server_url = Api.normalizeUrl(server_url)
     local url = server_url .. "/api/entries/" .. entry_id .. "/export.epub"
-    if auth_token and auth_token ~= "" then
-        url = url .. "?access_token=" .. auth_token .. "&token=" .. auth_token
-    end
     local tmp_path = target_filepath .. ".tmp"
 
     local file, open_err = io.open(tmp_path, "w+b")

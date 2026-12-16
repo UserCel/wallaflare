@@ -17,6 +17,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,10 +32,18 @@ public class SaveArticleService extends Service {
         void onSaveResult(long articleId, String title, boolean alreadyExists, String addedDateStr, String errorMsg);
     }
 
-    private static volatile SaveCallback activeCallback;
+    private static final ConcurrentHashMap<String, SaveCallback> callbacks = new ConcurrentHashMap<>();
 
-    public static void setCallback(SaveCallback callback) {
-        activeCallback = callback;
+    public static void registerCallback(String requestId, SaveCallback callback) {
+        if (requestId != null && callback != null) {
+            callbacks.put(requestId, callback);
+        }
+    }
+
+    public static void unregisterCallback(String requestId) {
+        if (requestId != null) {
+            callbacks.remove(requestId);
+        }
     }
 
     @Override
@@ -43,12 +52,13 @@ public class SaveArticleService extends Service {
             final String serverUrl = intent.getStringExtra("server_url");
             final String token = intent.getStringExtra("token");
             final String targetUrl = intent.getStringExtra("target_url");
+            final String requestId = intent.getStringExtra("request_id");
 
             if (serverUrl != null && targetUrl != null) {
                 activeTasks.incrementAndGet();
                 executor.execute(() -> {
                     try {
-                        performSave(getApplicationContext(), serverUrl, token, targetUrl);
+                        performSave(getApplicationContext(), serverUrl, token, targetUrl, requestId);
                     } finally {
                         if (activeTasks.decrementAndGet() == 0) {
                             stopSelf();
@@ -131,15 +141,10 @@ public class SaveArticleService extends Service {
                 in = new InflaterInputStream(in);
             }
 
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int bytesRead;
-            while ((bytesRead = in.read(buffer)) != -1) {
-                out.write(buffer, 0, bytesRead);
-            }
+            String html = WallaflareNativePlugin.readStreamWithLimitAndCharset(in, conn.getContentType());
             in.close();
 
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            return html;
         } catch (Exception e) {
             return null;
         } finally {
@@ -149,7 +154,7 @@ public class SaveArticleService extends Service {
         }
     }
 
-    private void performSave(Context appContext, String serverUrl, String token, String targetUrl) {
+    private void performSave(Context appContext, String serverUrl, String token, String targetUrl, String requestId) {
         long articleId = -1;
         String parsedTitle = "Article";
         boolean alreadyExists = false;
@@ -246,7 +251,7 @@ public class SaveArticleService extends Service {
             errorMsg = e.getMessage() != null ? e.getMessage() : "Network error";
         }
 
-        SaveCallback cb = activeCallback;
+        SaveCallback cb = requestId != null ? callbacks.remove(requestId) : null;
         if (cb != null) {
             cb.onSaveResult(articleId, parsedTitle, alreadyExists, addedDateStr, errorMsg);
         }

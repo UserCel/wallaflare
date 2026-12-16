@@ -33,8 +33,8 @@ describe("Desktop App-Native Overlay Scrollbars", () => {
       rect: { top: 0, bottom: 400, left: 0, right: 300, width: 300, height: 400 },
     });
 
-    const topBar = document.getElementById("readerTopBar");
-    topBar.getBoundingClientRect = () => ({ top: 0, bottom: 54, left: 0, right: 800, width: 800, height: 54 });
+    const topBar = document.getElementById("readerTopBar")!;
+    topBar.getBoundingClientRect = () => ({ top: 0, bottom: 54, left: 0, right: 800, width: 800, height: 54, x: 0, y: 0, toJSON: () => ({}) });
 
     const readerScroll = document.getElementById("readerScrollContainer");
     mockScrollableMetrics(readerScroll, {

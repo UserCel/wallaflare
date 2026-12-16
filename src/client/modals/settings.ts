@@ -484,7 +484,7 @@ export async function loadPersonalTokens(): Promise<void> {
       container.innerHTML = '<div style="font-size: 0.78rem; color: var(--text-muted); text-align: center; padding: 0.4rem;">Could not load tokens.</div>';
       return;
     }
-    const data = await res.json();
+    const data = await res.json() as any;
     loadedPatTokens = data.tokens || [];
     renderPersonalTokens();
   } catch (e) {
@@ -513,7 +513,7 @@ export async function handleCreatePersonalToken(): Promise<void> {
       showToast("Failed to create token");
       return;
     }
-    const data = await res.json();
+    const data = await res.json() as any;
     if (data.token) {
       if (input) input.value = "";
       showCreatedTokenModal(data.token, data.label);
@@ -570,11 +570,11 @@ export async function handleRenamePersonalToken(id: number, currentLabel: string
       body: JSON.stringify({ label: trimmed }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
+      const err = await res.json().catch(() => ({})) as any;
       showToast(err.error || "Failed to rename token");
       return;
     }
-    const data = await res.json();
+    const data = await res.json() as any;
     showToast(`✓ Token renamed to "${data.label}"`);
     loadPersonalTokens();
   } catch (e) {

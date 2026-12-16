@@ -12,9 +12,66 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @CapacitorPlugin(name = "WallaflareNative")
 public class WallaflareNativePlugin extends Plugin {
+    private static final int MAX_HTML_BYTES = 5 * 1024 * 1024;
+    private static final ExecutorService fetchExecutor = Executors.newFixedThreadPool(4);
+    private static final Pattern CHARSET_CT_PATTERN = Pattern.compile("charset\\s*=\\s*[\"']?([A-Za-z0-9_\\-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern META_CHARSET_PATTERN = Pattern.compile("<meta[^>]+charset\\s*=\\s*[\"']?([A-Za-z0-9_\\-]+)", Pattern.CASE_INSENSITIVE);
+
+    private static File resolveSafeCacheFile(File cacheDir, String rawFilename, String fallbackName) throws java.io.IOException {
+        String safeName = rawFilename != null ? new File(rawFilename).getName() : "";
+        if (safeName.isEmpty() || ".".equals(safeName) || "..".equals(safeName)) {
+            safeName = fallbackName;
+        }
+        File target = new File(cacheDir, safeName);
+        String canonicalDir = cacheDir.getCanonicalPath() + File.separator;
+        String canonicalTarget = target.getCanonicalPath();
+        if (!canonicalTarget.startsWith(canonicalDir)) {
+            throw new SecurityException("Invalid export filename");
+        }
+        return target;
+    }
+
+    public static String readStreamWithLimitAndCharset(java.io.InputStream in, String contentType) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int totalRead = 0;
+        int bytesRead;
+        while ((bytesRead = in.read(buffer)) != -1) {
+            int remaining = MAX_HTML_BYTES - totalRead;
+            if (remaining <= 0) break;
+            int toWrite = Math.min(bytesRead, remaining);
+            out.write(buffer, 0, toWrite);
+            totalRead += toWrite;
+            if (totalRead >= MAX_HTML_BYTES) break;
+        }
+        byte[] rawBytes = out.toByteArray();
+
+        Charset charset = StandardCharsets.UTF_8;
+        if (contentType != null) {
+            Matcher m = CHARSET_CT_PATTERN.matcher(contentType);
+            if (m.find()) {
+                try { charset = Charset.forName(m.group(1).trim()); } catch (Exception ignored) {}
+            }
+        }
+        if (charset.equals(StandardCharsets.UTF_8)) {
+            String head = new String(rawBytes, 0, Math.min(rawBytes.length, 4096), StandardCharsets.ISO_8859_1);
+            Matcher metaM = META_CHARSET_PATTERN.matcher(head);
+            if (metaM.find()) {
+                try { charset = Charset.forName(metaM.group(1).trim()); } catch (Exception ignored) {}
+            }
+        }
+        return new String(rawBytes, charset);
+    }
 
     @PluginMethod
     public void openSiteLogin(PluginCall call) {
@@ -22,12 +79,25 @@ public class WallaflareNativePlugin extends Plugin {
         String domain = call.getString("domain", "");
         String name = call.getString("name", "");
 
-        SiteLoginActivity.setCallback((retDomain, retName, cookies) -> {
-            com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
-            ret.put("domain", retDomain);
-            ret.put("name", retName);
-            ret.put("cookies", cookies);
-            call.resolve(ret);
+        final AtomicBoolean settled = new AtomicBoolean(false);
+        SiteLoginActivity.setCallback(new SiteLoginActivity.SiteLoginCallback() {
+            @Override
+            public void onLoginComplete(String retDomain, String retName, String cookies) {
+                if (settled.compareAndSet(false, true)) {
+                    com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
+                    ret.put("domain", retDomain);
+                    ret.put("name", retName);
+                    ret.put("cookies", cookies);
+                    call.resolve(ret);
+                }
+            }
+
+            @Override
+            public void onLoginCancelled() {
+                if (settled.compareAndSet(false, true)) {
+                    call.reject("Login cancelled");
+                }
+            }
         });
 
         Intent intent = new Intent(getActivity(), SiteLoginActivity.class);
@@ -298,7 +368,8 @@ public class WallaflareNativePlugin extends Plugin {
             byte[] fileBytes = Base64.decode(base64Data, Base64.DEFAULT);
             File cachePath = new File(getContext().getCacheDir(), "epubs");
             cachePath.mkdirs();
-            File newFile = new File(cachePath, filename);
+            File newFile = resolveSafeCacheFile(cachePath, filename, "article.epub");
+            String safeTitle = newFile.getName();
             try (FileOutputStream fos = new FileOutputStream(newFile)) {
                 fos.write(fileBytes);
             }
@@ -312,7 +383,7 @@ public class WallaflareNativePlugin extends Plugin {
             Intent shareIntent = new Intent(Intent.ACTION_SEND);
             shareIntent.setType("application/epub+zip");
             shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
-            shareIntent.putExtra(Intent.EXTRA_TITLE, filename);
+            shareIntent.putExtra(Intent.EXTRA_TITLE, safeTitle);
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             
             Intent chooser = Intent.createChooser(shareIntent, "Save or Open EPUB");
@@ -333,7 +404,8 @@ public class WallaflareNativePlugin extends Plugin {
             byte[] fileBytes = Base64.decode(base64Data, Base64.DEFAULT);
             File cachePath = new File(getContext().getCacheDir(), "exports");
             cachePath.mkdirs();
-            File newFile = new File(cachePath, filename);
+            File newFile = resolveSafeCacheFile(cachePath, filename, "export.bin");
+            String safeTitle = newFile.getName();
             try (FileOutputStream fos = new FileOutputStream(newFile)) {
                 fos.write(fileBytes);
             }
@@ -347,10 +419,10 @@ public class WallaflareNativePlugin extends Plugin {
             Intent shareIntent = new Intent(Intent.ACTION_SEND);
             shareIntent.setType(mimeType);
             shareIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
-            shareIntent.putExtra(Intent.EXTRA_TITLE, filename);
+            shareIntent.putExtra(Intent.EXTRA_TITLE, safeTitle);
             shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             
-            Intent chooser = Intent.createChooser(shareIntent, "Share or Save " + filename);
+            Intent chooser = Intent.createChooser(shareIntent, "Share or Save " + safeTitle);
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getActivity().startActivity(chooser);
             call.resolve();
@@ -367,7 +439,7 @@ public class WallaflareNativePlugin extends Plugin {
             return;
         }
 
-        new Thread(() -> {
+        fetchExecutor.execute(() -> {
             java.net.HttpURLConnection conn = null;
             try {
                 java.net.URL url = new java.net.URL(urlString);
@@ -437,15 +509,8 @@ public class WallaflareNativePlugin extends Plugin {
                     in = new java.util.zip.InflaterInputStream(in);
                 }
 
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                int bytesRead;
-                while ((bytesRead = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, bytesRead);
-                }
+                String html = readStreamWithLimitAndCharset(in, conn.getContentType());
                 in.close();
-
-                String html = new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
 
                 com.getcapacitor.JSObject ret = new com.getcapacitor.JSObject();
                 ret.put("status", status);
@@ -459,7 +524,7 @@ public class WallaflareNativePlugin extends Plugin {
                     try { conn.disconnect(); } catch (Exception ignored) {}
                 }
             }
-        }).start();
+        });
     }
 
 }

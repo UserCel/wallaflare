@@ -10,6 +10,8 @@ describe("Sync Reconciliation & Deletion Bug Fixes", () => {
     domain_name: "example.com",
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
+    is_archived: 0,
+    is_starred: 0,
   });
 
   it("clears all local entries when server has 0 total items during delta sync", () => {

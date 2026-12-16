@@ -23,6 +23,7 @@
     "koreader": "bash scripts/koreader.sh run",
     "koreader:setup": "bash scripts/koreader.sh setup",
     "koreader:reset": "bash scripts/koreader.sh reset",
+    "koreader:test-ota": "bash scripts/koreader.sh test-ota",
     "test:sync-audit": "tsx scripts/audit-sync.ts",
     "package:release": "tsx scripts/package-release.ts"
   },
@@ -34,8 +35,7 @@
     "fflate": "^0.8.2",
     "hono": "^4.7.2",
     "jspdf": "^4.2.1",
-    "linkedom": "^0.18.9",
-    "pdf-lib": "^1.17.1"
+    "linkedom": "^0.18.9"
   },
   "devDependencies": {
     "@capacitor/android": "^8.5.0",

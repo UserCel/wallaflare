@@ -167,7 +167,7 @@ export async function handleImportLibraryFile(file: File): Promise<void> {
       if (!res.ok) {
         throw new Error(`Import failed (HTTP ${res.status})`);
       }
-      const data = await res.json();
+      const data = await res.json() as any;
       totalImported += Number(data.imported || 0);
       totalSkipped += Number(data.skipped || 0);
     }

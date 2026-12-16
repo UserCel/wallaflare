@@ -5,6 +5,7 @@ export interface TagItem {
   label: string;
   slug: string;
   count: number;
+  entry_count?: number;
 }
 
 function getStoredCachedGlobalTags(): any[] {

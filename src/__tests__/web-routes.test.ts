@@ -44,7 +44,7 @@ describe("Web Sub-Routes & 404 Not Found Handling", () => {
     }, env);
     expect(res.status).toBe(404);
     expect(res.headers.get("content-type")).toContain("application/json");
-    const json = await res.json();
+    const json = await res.json() as any;
     expect(json.error).toBe("Not Found");
   });
 });

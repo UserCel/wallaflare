@@ -1,7 +1,7 @@
 import { OTA_VERSION, OTA_MIN_NATIVE_VERSION, OTA_CHECKSUM, KOPLUGIN_VERSION } from '../views/ota-meta';
 import { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { Env, EntryRow, WallabagEntry } from '../types';
+import { Env, EntryRow, WallabagEntry, TagItem } from '../types';
 import {
   getEntries,
   getEntryById,
@@ -36,6 +36,7 @@ import {
   deleteSiteCookie,
   clearAllSiteCookies,
   getCurrentSyncRevision,
+  bumpSyncRevision,
   getSyncState,
   getDeletedEntriesSince,
   checkAuthRateLimit,
@@ -56,7 +57,8 @@ import {
   setMasterPassword,
   isMasterPasswordConfigured,
   getOrCreateFeedToken,
-  setFeedToken
+  setFeedToken,
+  getConfig
 } from '../db/queries';
 import { extractDomain, escapeHtmlText, calculateReadingTime } from '../utils/text';
 import { getClientSecret, createSessionToken, validateSessionToken } from '../services/auth';
@@ -69,6 +71,21 @@ export function getClientIp(c: any): string {
     c.req.header('x-real-ip') ||
     '127.0.0.1'
   );
+}
+
+async function hasConfiguredReadToken(db: D1Database | undefined, env: Env): Promise<boolean> {
+  if (env?.READ_TOKEN && String(env.READ_TOKEN).trim().length > 0) {
+    return true;
+  }
+  if (db) {
+    try {
+      const feedTok = await getConfig(db, 'feed_token');
+      if (feedTok && feedTok.trim().length > 0) {
+        return true;
+      }
+    } catch {}
+  }
+  return false;
 }
 
 export const apiRouter = new Hono<{ Bindings: Env }>();
@@ -171,12 +188,13 @@ const versionHandler = (c: any) => {
 apiRouter.get('/api/version', versionHandler);
 apiRouter.get('/api/version.json', versionHandler);
 
-const infoHandler = (c: any) => {
+const infoHandler = async (c: any) => {
+  const hasReadToken = await hasConfiguredReadToken(c.env?.DB, c.env);
   return c.json({
     appname: c.env?.APP_NAME || 'Wallaflare',
     version: '2.6.9',
     allowed_registration: false,
-    has_read_token: Boolean(c.env?.READ_TOKEN),
+    has_read_token: hasReadToken,
   });
 };
 
@@ -184,14 +202,15 @@ const infoHandler = (c: any) => {
 // -------------------------------------------------------------
 // Capacitor OTA App Update Endpoints
 // -------------------------------------------------------------
-const appVersionHandler = (c: any) => {
+const appVersionHandler = async (c: any) => {
+  const hasReadToken = await hasConfiguredReadToken(c.env?.DB, c.env);
   c.header('Cache-Control', 'no-cache, no-store, must-revalidate');
   return c.json({
     version: OTA_VERSION,
     min_native_version: OTA_MIN_NATIVE_VERSION,
     checksum: OTA_CHECKSUM,
     url: '/api/app/bundle.zip',
-    has_read_token: Boolean(c.env?.READ_TOKEN),
+    has_read_token: hasReadToken,
   });
 };
 
@@ -414,11 +433,12 @@ const oauthTokenHandler = async (c: any) => {
   // (e.g. Wallabag Android App runs TestConnectionTask probe immediately followed by SaveConfigurationTask)
   if (c.env.DB && label && (grantType === 'password' || !grantType)) {
     try {
+      const cutoffIso = new Date(Date.now() - 2 * 60_000).toISOString();
       await c.env.DB.prepare(`
         DELETE FROM api_tokens 
         WHERE label = ? 
-          AND created_at > datetime('now', '-2 minutes')
-      `).bind(label).run();
+          AND created_at > ?
+      `).bind(label, cutoffIso).run();
     } catch {
       // Ignore if table doesn't exist yet
     }
@@ -804,7 +824,7 @@ const createTagHandler = async (c: any) => {
   const slug = slugify(cleanLabel);
 
   await c.env.DB.prepare('INSERT OR IGNORE INTO tags (label, slug) VALUES (?, ?)').bind(cleanLabel, slug).run();
-  const tag = await c.env.DB.prepare('SELECT id, label, slug FROM tags WHERE slug = ? LIMIT 1').bind(slug).first<TagItem>();
+  const tag = await (c.env.DB as D1Database).prepare('SELECT id, label, slug FROM tags WHERE slug = ? LIMIT 1').bind(slug).first<TagItem>();
 
   return c.json(tag || { id: Date.now(), label: cleanLabel, slug, entry_count: 0 }, 200);
 };
@@ -822,9 +842,21 @@ apiRouter.delete('/api/tags/:id', authMiddleware, deleteGlobalTagHandler);
 apiRouter.delete('/api/tags/:id.json', authMiddleware, deleteGlobalTagHandler);
 
 const patchGlobalTagHandler = async (c: any) => {
-  const rawId = c.req.param('id').replace(/\.json$/, '');
-  const tagId = Number(rawId);
-  if (isNaN(tagId) || tagId <= 0) return c.json({ error: 'Invalid Tag ID' }, 400);
+  const rawId = decodeURIComponent(c.req.param('id').replace(/\.json$/, '')).trim();
+  if (!rawId) return c.json({ error: 'Invalid Tag ID' }, 400);
+  let tagId: number | null = null;
+  const parsed = Number(rawId);
+  if (/^\d+$/.test(rawId) && Number.isInteger(parsed) && parsed > 0) {
+    tagId = parsed;
+  } else {
+    const clean = rawId.replace(/^#+/, '').trim();
+    const slug = slugify(clean);
+    const row = await (c.env.DB as D1Database).prepare(
+      'SELECT id FROM tags WHERE slug = ? OR LOWER(label) = LOWER(?) LIMIT 1'
+    ).bind(slug, clean).first<{ id: number }>();
+    if (row) tagId = row.id;
+  }
+  if (!tagId) return c.json({ error: 'Tag not found or invalid update' }, 404);
   const body = await c.req.json().catch(() => ({}));
   const res = await renameOrMergeTag(c.env.DB, tagId, {
     label: body.label !== undefined ? String(body.label) : undefined,
@@ -932,14 +964,20 @@ const checkExistsHandler = async (c: any) => {
     return c.json({ error: 'URL is empty' }, 400);
   }
 
-  // Fetch all existing entry URLs from D1 to match hashes & IDs
-  const allRows = await c.env.DB.prepare('SELECT id, url FROM entries').all<{ id: number; url: string }>();
-  const dbEntries = allRows.results || [];
-
+  // Query D1 by indexed hashed_url in chunks of 80 instead of scanning the entire entries table
+  const normalizedHashes = Array.from(new Set(hashedUrls.map(h => h.toLowerCase())));
   const dbHashMap = new Map<string, number>();
-  for (const row of dbEntries) {
-    if (row.url) {
-      dbHashMap.set(sha1Hex(row.url).toLowerCase(), row.id);
+  for (let i = 0; i < normalizedHashes.length; i += 80) {
+    const chunk = normalizedHashes.slice(i, i + 80);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = await (c.env.DB as D1Database)
+      .prepare(`SELECT id, hashed_url FROM entries WHERE hashed_url IN (${placeholders})`)
+      .bind(...chunk)
+      .all<{ id: number; hashed_url: string | null }>();
+    for (const row of rows.results || []) {
+      if (row.hashed_url) {
+        dbHashMap.set(row.hashed_url.toLowerCase(), row.id);
+      }
     }
   }
 
@@ -989,6 +1027,7 @@ const getEntriesHandler = async (c: any) => {
     domain_name: query.domain_name || undefined,
     since: query.since !== undefined && query.since !== '' ? query.since : undefined,
     tags: query.tags || query.tag || undefined,
+    includeAnnotations: detail !== 'metadata',
   };
 
   if (query.archive !== undefined && query.archive !== '') {
@@ -1054,9 +1093,10 @@ const syncHandler = async (c: any) => {
   const is_archived = query.archive !== undefined ? Number(query.archive) : undefined;
   const is_starred = query.starred !== undefined ? Number(query.starred) : undefined;
 
-  const [syncState, readingWpm] = await Promise.all([
+  const [syncState, readingWpm, hasReadToken] = await Promise.all([
     getSyncState(c.env.DB),
     getReadingWpm(c.env.DB),
+    hasConfiguredReadToken(c.env.DB, c.env),
   ]);
   const currentRev = syncState.revision;
   const instanceId = syncState.instance_id;
@@ -1075,7 +1115,7 @@ const syncHandler = async (c: any) => {
       ota_checksum: OTA_CHECKSUM,
       koplugin_version: KOPLUGIN_VERSION,
       koplugin_url: '/download/wallaflare.koplugin.zip',
-      has_read_token: Boolean(c.env?.READ_TOKEN),
+      has_read_token: hasReadToken,
     });
   }
 
@@ -1092,12 +1132,13 @@ const syncHandler = async (c: any) => {
     since_rev: isDeltaSync ? sinceRev : undefined
   };
 
+  const includeCookies = query.include_cookies === '1' || query.include_cookies === 'true';
   const [entriesResult, allTags, counts, deletedIds, siteCookies] = await Promise.all([
     getEntries(c.env.DB, entriesFilter),
     getTags(c.env.DB),
     getLibraryCounts(c.env.DB),
     sinceRev !== undefined && !isNaN(sinceRev) ? getDeletedEntriesSince(c.env.DB, sinceRev) : Promise.resolve([]),
-    getSiteCookies(c.env.DB, true),
+    getSiteCookies(c.env.DB, includeCookies),
   ]);
 
   c.header('Cache-Control', 'private, no-cache, no-store, must-revalidate');
@@ -1119,7 +1160,7 @@ const syncHandler = async (c: any) => {
     ota_checksum: OTA_CHECKSUM,
     koplugin_version: KOPLUGIN_VERSION,
     koplugin_url: '/download/wallaflare.koplugin.zip',
-    has_read_token: Boolean(c.env?.READ_TOKEN),
+    has_read_token: hasReadToken,
   });
 };
 
@@ -1219,13 +1260,14 @@ const postEntryHandler = async (c: any) => {
   if (url && (url.startsWith('http://') || url.startsWith('https://'))) {
     const existing = await getEntryByUrl(c.env.DB, url);
     if (existing) {
+      let updatedTags = (existing as any).tags || [];
       if (rawTags) {
-        await addTagsToEntry(c.env.DB, existing.id, rawTags);
+        updatedTags = await addTagsToEntry(c.env.DB, existing.id, rawTags);
       }
       const addedDate = existing.created_at 
         ? new Date(existing.created_at).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
         : 'an earlier date';
-      const wallabagObj = entryRowToWallabag(existing);
+      const wallabagObj = entryRowToWallabag(existing, updatedTags);
       (wallabagObj as any).already_exists = true;
       (wallabagObj as any).added_date_str = addedDate;
       return c.json(wallabagObj, 200);
@@ -1379,6 +1421,8 @@ apiRouter.post('/api/import/batch', authMiddleware, async (c) => {
     return c.json({ error: 'Maximum 50 items per import batch' }, 400);
   }
 
+  const { sanitizeHtmlFragment } = await import('../services/extractor');
+  let batchRev: number | null = null;
   let imported = 0;
   let skipped = 0;
 
@@ -1410,10 +1454,14 @@ apiRouter.post('/api/import/batch', authMiddleware, async (c) => {
       }
     }
 
+    if (batchRev === null) {
+      batchRev = await bumpSyncRevision(c.env.DB);
+    }
+
     const title = raw.title ? String(raw.title).trim() : (validUrl || 'Untitled Imported Article');
     const rawContent = raw.content ? String(raw.content) : '';
     const content = rawContent.trim()
-      ? (await import('../services/extractor')).sanitizeHtmlFragment(rawContent)
+      ? sanitizeHtmlFragment(rawContent)
       : (validUrl ? `<p><a href="${escapeHtmlText(validUrl)}">${escapeHtmlText(validUrl)}</a></p>` : '<p>Imported note</p>');
 
     const created = await createEntry(c.env.DB, {
@@ -1428,6 +1476,7 @@ apiRouter.post('/api/import/batch', authMiddleware, async (c) => {
       language: raw.language ? String(raw.language) : 'en',
       is_archived: raw.is_archived ? 1 : 0,
       is_starred: raw.is_starred ? 1 : 0,
+      revision: batchRev,
       tags: Array.isArray(raw.tags)
         ? raw.tags.map((t: any) => (typeof t === 'string' ? t : (t?.label || t?.slug || ''))).filter(Boolean)
         : raw.tags,
@@ -1442,6 +1491,7 @@ apiRouter.post('/api/import/batch', authMiddleware, async (c) => {
           color: ann.color ? String(ann.color) : 'yellow',
           ranges: Array.isArray(ann.ranges) ? ann.ranges : [],
           target: ann.target,
+          revision: batchRev,
         });
       }
     }
@@ -1671,7 +1721,7 @@ const exportDigestEpubHandler = async (c: any) => {
 
   const safeFilename = `wallaflare_digest_${dateStr}.epub`;
 
-  return new Response(epubBytes, {
+  return new Response(epubBytes as BodyInit, {
     status: 200,
     headers: {
       'Content-Type': 'application/epub+zip',
@@ -1884,7 +1934,7 @@ const exportEpubHandler = async (c: any) => {
   const safeAsciiFilename = rawTitle.replace(/[^\w\s.-]/g, '').trim().replace(/\s+/g, '_') || `article_${entry.id}`;
   const encodedUtf8Filename = encodeURIComponent(`${rawTitle}.epub`);
 
-  return new Response(epubBytes, {
+  return new Response(epubBytes as BodyInit, {
     status: 200,
     headers: {
       'Content-Type': 'application/epub+zip',
@@ -1920,7 +1970,7 @@ const exportFormattedEntryHandler = (format: 'pdf' | 'txt' | 'json') => async (c
       author: entry.author || null,
       tags: (entry as any).tags,
     });
-    return new Response(pdfBytes, {
+    return new Response(pdfBytes as BodyInit, {
       status: 200,
       headers: {
         'Content-Type': 'application/pdf',
@@ -1995,12 +2045,13 @@ apiRouter.get('/api/config.json', authMiddleware, getConfigHandler);
 apiRouter.get('/api/client-info', authMiddleware, async (c: any) => {
   const origin = new URL(c.req.url).origin;
   const clientSecret = getClientSecret(c.env);
+  const hasReadToken = await hasConfiguredReadToken(c.env?.DB, c.env);
   return c.json({
     server_url: origin,
     client_id: 'wallaflare',
     client_secret: clientSecret,
     username: c.env?.USERNAME || 'wallaflare',
-    has_read_token: Boolean(c.env?.READ_TOKEN),
+    has_read_token: hasReadToken,
   });
 });
 
@@ -2117,7 +2168,8 @@ apiRouter.post('/api/admin/change-password', async (c) => {
 
   // Issue updated session token for seamless continuous login
   const sessionToken = await createSessionToken(c.env);
-  c.header('Set-Cookie', `PHPSESSID=${sessionToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+  const secureAttr = new URL(c.req.url).protocol === 'https:' ? '; Secure' : '';
+  c.header('Set-Cookie', `PHPSESSID=${sessionToken}; Path=/; HttpOnly; SameSite=Lax${secureAttr}; Max-Age=31536000`);
 
   return c.json({
     success: true,

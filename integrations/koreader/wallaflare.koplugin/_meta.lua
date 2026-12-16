@@ -4,5 +4,5 @@ return {
     fullname = _("Wallaflare"),
     description = _("Synchronize articles with your Wallaflare server (delta sync, auto-pruning, and offline reading)"),
     category = "network",
-    version = "1.1.1",
+    version = "1.1.2",
 }

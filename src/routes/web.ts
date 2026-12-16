@@ -132,7 +132,7 @@ webRouter.get('/download/wallaflare.koplugin.zip', async (c) => {
   c.header('Content-Type', 'application/zip');
   c.header('Content-Disposition', 'attachment; filename="wallaflare.koplugin.zip"');
   c.header('Cache-Control', 'public, max-age=3600');
-  return c.body(cachedKopluginZip);
+  return c.body(cachedKopluginZip as unknown as ArrayBuffer);
 });
 
 webRouter.get('/sw.js', (c) => {
@@ -371,7 +371,7 @@ function renderWallabagDeveloperPage(c: any, env: Env, clientSecret: string, isA
       --accent-hover: #ea580c;
       --accent-glow: rgba(249, 115, 22, 0.35);
       --danger: #ef4444;
-      --font: 'Inter\, -apple-system, BlinkMacSystemFont, sans-serif;
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body.developer {
@@ -576,11 +576,11 @@ webRouter.get('/archive', (c) => renderWebDashboard(c));
 webRouter.get('/all', (c) => renderWebDashboard(c));
 
 // Root page
-webRouter.get('/', (c) => {
+webRouter.get('/', async (c) => {
   const cookie = c.req.header('Cookie') || '';
   const ua = c.req.header('user-agent') || '';
   const isAppClient = /okhttp|wallabag|InThePoche|Dalvik/i.test(ua);
-  if (cookie.includes('PHPSESSID') && isAppClient) {
+  if (cookie.includes('PHPSESSID') && isAppClient && await validateSessionToken(c, c.env)) {
     return c.html(renderWallabagDeveloperPage(c, c.env, getClientSecret(c.env), true));
   }
   return renderWebDashboard(c);
@@ -617,7 +617,7 @@ webRouter.post('/login_check', async (c) => {
     username = body._username || body.username || '';
     password = body._password || body.password || '';
   } else {
-    const body = await c.req.parseBody().catch(() => ({}));
+    const body = (await c.req.parseBody().catch(() => ({}))) as Record<string, any>;
     username = String(body._username || body.username || '');
     password = String(body._password || body.password || '');
   }
@@ -641,17 +641,16 @@ webRouter.post('/login_check', async (c) => {
   }
 
   const sessionToken = await createSessionToken(c.env);
-  c.header('Set-Cookie', `PHPSESSID=${sessionToken}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+  const secureAttr = new URL(c.req.url).protocol === 'https:' ? '; Secure' : '';
+  c.header('Set-Cookie', `PHPSESSID=${sessionToken}; Path=/; HttpOnly; SameSite=Lax${secureAttr}; Max-Age=31536000`);
   return c.redirect(`${origin}/developer`, 302);
 });
 
 // Developer page (used by Wallabagger and Android app to auto-fetch Client ID / Secret)
 async function redirectIfUnauthenticatedDeveloper(c: any): Promise<Response | null> {
   const isAuthed = await validateSessionToken(c, c.env);
-  const ua = c.req.header('user-agent') || '';
-  const isAppClient = /okhttp|wallabag|InThePoche|Dalvik/i.test(ua);
   const isConfigured = await isMasterPasswordConfigured(c.env.DB, c.env);
-  if (!isAuthed && isConfigured && !isAppClient) {
+  if (!isAuthed && isConfigured) {
     const origin = new URL(c.req.url).origin;
     return c.redirect(`${origin}/login`, 302);
   }

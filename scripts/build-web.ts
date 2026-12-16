@@ -43,8 +43,6 @@ async function main() {
   await buildEpubClientBundle();
   await buildClientBundle();
 
-  const { renderDashboardHtml } = await import('../src/views/dashboard');
-
   const wwwDir = path.resolve(__dirname, '../www');
   if (!fs.existsSync(wwwDir)) {
     fs.mkdirSync(wwwDir, { recursive: true });
@@ -52,13 +50,69 @@ async function main() {
 
   const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
   const baseVersion = pkgJson.version || '1.0.0';
+  const minNativeVersion = "1.3.5";
 
-  const rawHtml = renderDashboardHtml('Wallaflare');
-  
-  // Compute deterministic content hash of the web dashboard
-  const contentHash = crypto.createHash('sha256').update(rawHtml).digest('hex').slice(0, 10);
+  // Compute deterministic content hash from the generated web inputs BEFORE importing dashboard.ts
+  // so ota-meta.ts, dashboard.ts (window.WF_BUILD_VERSION), www/index.html, and ota-bundle.ts all match.
+  const hashInputs = [
+    baseVersion,
+    fs.readFileSync(dashboardHtmlPath, 'utf8'),
+    fs.readFileSync(epubBundlePath, 'utf8'),
+    fs.readFileSync(dashboardBundlePath, 'utf8'),
+  ].join('\n');
+  const contentHash = crypto.createHash('sha256').update(hashInputs).digest('hex').slice(0, 10);
   const otaVersion = `${baseVersion}-${contentHash}`;
-  const minNativeVersion = "1.3.4";
+
+  // Package KOReader plugin bundle and OTA distribution first so kopluginVersion is known for ota-meta.ts
+  let kopluginVersion = "1.0.0";
+  const pluginDir = path.resolve(__dirname, "../integrations/koreader/wallaflare.koplugin");
+  if (fs.existsSync(pluginDir)) {
+    const pluginZipObj: Record<string, Uint8Array> = {};
+    const pluginFilesText: Record<string, string> = {};
+    const files = fs.readdirSync(pluginDir).sort();
+
+    for (const file of files) {
+      const fullPath = path.join(pluginDir, file);
+      if (fs.statSync(fullPath).isFile()) {
+        const content = fs.readFileSync(fullPath);
+        const textContent = content.toString("utf8");
+        pluginZipObj[`wallaflare.koplugin/${file}`] = content;
+        pluginFilesText[file] = textContent;
+      }
+    }
+
+    const metaFile = pluginFilesText["_meta.lua"] || "";
+    const versionMatch = metaFile.match(/version\s*=\s*["']([^"']+)["']/);
+    kopluginVersion = versionMatch ? versionMatch[1] : "1.0.0";
+
+    const pluginZipped = fflate.zipSync(pluginZipObj);
+    const downloadDir = path.join(wwwDir, "download");
+    if (!fs.existsSync(downloadDir)) {
+      fs.mkdirSync(downloadDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(downloadDir, "wallaflare.koplugin.zip"), Buffer.from(pluginZipped));
+
+    const pluginBase64 = Buffer.from(pluginZipped).toString("base64");
+    const pluginTs = `// Auto-generated KOReader plugin bundle & OTA files for Wallaflare
+export const KOPLUGIN_VERSION = ${JSON.stringify(kopluginVersion)};
+export const KOPLUGIN_ZIP_B64 = ${JSON.stringify(pluginBase64)};
+export const KOPLUGIN_FILES: Record<string, string> = ${JSON.stringify(pluginFilesText, null, 2)};
+`;
+    fs.writeFileSync(path.resolve(__dirname, "../src/views/koplugin-bundle.ts"), pluginTs, "utf8");
+    console.log(`✓ Successfully generated KOReader plugin OTA bundle ${kopluginVersion} (${pluginZipped.length} bytes zipped)`);
+  }
+
+  // Write ota-meta.ts BEFORE importing dashboard.ts so renderDashboardHtml() embeds the current OTA_VERSION
+  const otaMetaTs = `// Auto-generated lightweight OTA & plugin version metadata
+export const OTA_VERSION = ${JSON.stringify(otaVersion)};
+export const OTA_MIN_NATIVE_VERSION = ${JSON.stringify(minNativeVersion)};
+export const OTA_CHECKSUM = ${JSON.stringify(contentHash)};
+export const KOPLUGIN_VERSION = ${JSON.stringify(kopluginVersion)};
+`;
+  fs.writeFileSync(otaMetaPath, otaMetaTs, 'utf8');
+
+  const { renderDashboardHtml } = await import('../src/views/dashboard');
+  const rawHtml = renderDashboardHtml('Wallaflare');
 
   const capacitorHtml = rawHtml
     .replace('<html lang="en" class="dark"', '<html lang="en" class="dark is-capacitor-app"')
@@ -89,58 +143,6 @@ export const OTA_BUNDLE_B64 = ${JSON.stringify(otaBundleBase64)};
 export const OTA_CHECKSUM = ${JSON.stringify(contentHash)};
 `;
   fs.writeFileSync(path.resolve(__dirname, '../src/views/ota-bundle.ts'), otaTs, 'utf8');
-
-  
-  // Package KOReader plugin bundle and OTA distribution
-  let kopluginVersion = "1.0.0";
-  const pluginDir = path.resolve(__dirname, "../integrations/koreader/wallaflare.koplugin");
-  if (fs.existsSync(pluginDir)) {
-    const pluginZipObj: Record<string, Uint8Array> = {};
-    const pluginFilesText: Record<string, string> = {};
-    const files = fs.readdirSync(pluginDir).sort();
-    let combinedContent = "";
-
-    for (const file of files) {
-      const fullPath = path.join(pluginDir, file);
-      if (fs.statSync(fullPath).isFile()) {
-        const content = fs.readFileSync(fullPath);
-        const textContent = content.toString("utf8");
-        pluginZipObj[`wallaflare.koplugin/${file}`] = content;
-        pluginFilesText[file] = textContent;
-        combinedContent += file + ":" + textContent + "\n";
-      }
-    }
-
-    // Extract canonical SemVer version from _meta.lua
-    const metaFile = pluginFilesText["_meta.lua"] || "";
-    const versionMatch = metaFile.match(/version\s*=\s*["']([^"']+)["']/);
-    kopluginVersion = versionMatch ? versionMatch[1] : "1.0.0";
-
-    const pluginZipped = fflate.zipSync(pluginZipObj);
-    const downloadDir = path.join(wwwDir, "download");
-    if (!fs.existsSync(downloadDir)) {
-      fs.mkdirSync(downloadDir, { recursive: true });
-    }
-    fs.writeFileSync(path.join(downloadDir, "wallaflare.koplugin.zip"), Buffer.from(pluginZipped));
-
-    const pluginBase64 = Buffer.from(pluginZipped).toString("base64");
-    const pluginTs = `// Auto-generated KOReader plugin bundle & OTA files for Wallaflare
-export const KOPLUGIN_VERSION = ${JSON.stringify(kopluginVersion)};
-export const KOPLUGIN_ZIP_B64 = ${JSON.stringify(pluginBase64)};
-export const KOPLUGIN_FILES: Record<string, string> = ${JSON.stringify(pluginFilesText, null, 2)};
-`;
-    fs.writeFileSync(path.resolve(__dirname, "../src/views/koplugin-bundle.ts"), pluginTs, "utf8");
-    console.log(`✓ Successfully generated KOReader plugin OTA bundle ${kopluginVersion} (${pluginZipped.length} bytes zipped)`);
-  }
-
-  // Generate lightweight src/views/ota-meta.ts (< 300 bytes) for fast Worker cold starts
-  const otaMetaTs = `// Auto-generated lightweight OTA & plugin version metadata
-export const OTA_VERSION = ${JSON.stringify(otaVersion)};
-export const OTA_MIN_NATIVE_VERSION = ${JSON.stringify(minNativeVersion)};
-export const OTA_CHECKSUM = ${JSON.stringify(contentHash)};
-export const KOPLUGIN_VERSION = ${JSON.stringify(kopluginVersion)};
-`;
-  fs.writeFileSync(otaMetaPath, otaMetaTs, 'utf8');
 
   console.log(`✓ Successfully generated www/index.html & OTA bundle ${otaVersion} (${zipped.length} bytes zipped)`);
 }

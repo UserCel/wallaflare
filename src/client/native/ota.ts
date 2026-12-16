@@ -4,10 +4,13 @@ import { showToast } from "../components/toast";
 export let currentMinNativeVersion: string = "1.0.0";
 let isDownloadingOta: boolean = false;
 let otaCheckedThisSession: boolean = false;
+let nativeApkBannerShownThisSession: boolean = false;
 
 export function getAppWebVersion(): string {
   const w = typeof window !== "undefined" ? (window as any) : {};
-  return w.WF_BUILD_VERSION || "${OTA_VERSION}";
+  const fallback = "${OTA_VERSION}";
+  const resolved = fallback.startsWith("$") ? "dev" : fallback;
+  return w.WF_BUILD_VERSION || resolved;
 }
 
 export function getRunningNativeVersion(): string {
@@ -38,11 +41,14 @@ export function checkNativeApkVersion(minNative: string): void {
   currentMinNativeVersion = minNative;
   const runningNativeVer = getRunningNativeVersion();
   if (compareSemVer(runningNativeVer, minNative) < 0) {
-    console.warn("[OTA] Native app update available. Installed APK:", runningNativeVer, "Required:", minNative);
-    setTimeout(() => {
-      showToast("📲 New Android APK (v" + minNative + ") available! Install updated APK for latest native features.", 10000);
-    }, 1200);
     updateVersionDisplay();
+    if (!nativeApkBannerShownThisSession) {
+      nativeApkBannerShownThisSession = true;
+      console.warn("[OTA] Native app update available. Installed APK:", runningNativeVer, "Required:", minNative);
+      setTimeout(() => {
+        showToast("📲 New Android APK (v" + minNative + ") available! Install updated APK for latest native features.", 10000, 10000, { dismissible: true });
+      }, 1200);
+    }
   }
 }
 
@@ -54,8 +60,12 @@ export async function checkCapacitorOtaFromVersion(serverVer: string, minNative?
   const updater = w.Capacitor?.Plugins?.CapacitorUpdater;
   if (!updater) return;
 
-  const currentLocal = w.WF_BUILD_VERSION || (await updater.getLatest().catch(() => null))?.version || "";
-  if (serverVer === currentLocal) return;
+  const latest = await updater.getLatest().catch(() => null);
+  const currentLocal = w.WF_BUILD_VERSION || latest?.version || "";
+  if (serverVer === currentLocal || (latest && latest.version === serverVer)) return;
+  try {
+    if (sessionStorage.getItem("wf_ota_reloaded_ver") === serverVer) return;
+  } catch (e) {}
 
   isDownloadingOta = true;
   try {
@@ -71,6 +81,7 @@ export async function checkCapacitorOtaFromVersion(serverVer: string, minNative?
     if (downloaded) {
       await updater.set(downloaded);
       console.log("[OTA] Bundle installed successfully for version:", serverVer);
+      try { sessionStorage.setItem("wf_ota_reloaded_ver", serverVer); } catch (e) {}
       if (!w.activeArticleId && (!window.location.pathname || window.location.pathname === "/" || window.location.pathname === "/unread")) {
         showToast("✓ Updated to latest web assets");
         setTimeout(() => {
@@ -88,11 +99,9 @@ export async function checkCapacitorOtaFromVersion(serverVer: string, minNative?
 }
 
 export function showOtaRestartBanner(): void {
-  showToast("🚀 New update ready! Tap here to reload", 12000);
-  const toast = document.getElementById("toast");
-  if (toast) {
-    toast.style.cursor = "pointer";
-    toast.onclick = () => {
+  showToast("🚀 New update ready! Tap here to reload", 12000, 12000, {
+    dismissible: true,
+    onClick: () => {
       const w = typeof window !== "undefined" ? (window as any) : {};
       const updater = w.Capacitor?.Plugins?.CapacitorUpdater;
       if (updater) {
@@ -100,8 +109,8 @@ export function showOtaRestartBanner(): void {
       } else {
         window.location.reload();
       }
-    };
-  }
+    }
+  });
 }
 
 export async function initCapacitorOtaUpdater(): Promise<void> {
@@ -117,7 +126,7 @@ export async function initCapacitorOtaUpdater(): Promise<void> {
       if (!serverBase) return;
       const res = await fetch(serverBase + "/api/app/version.json?_t=" + Date.now()).catch(() => null);
       if (res && res.ok) {
-        const manifest = await res.json().catch(() => null);
+        const manifest = await res.json().catch(() => null) as any;
         if (manifest) {
           if (typeof manifest.has_read_token === "boolean") {
             w.WF_HAS_READ_TOKEN = manifest.has_read_token;
@@ -163,7 +172,8 @@ export function updateVersionDisplay(): void {
   const mobileLabel = document.getElementById("mobileVersionLabel");
   const settingsLabel = document.getElementById("settingsVersionLabel");
   
-  let text = "Wallaflare v1.1.0 (Web: " + ver + ")";
+  const baseVer = ver.split("-")[0] || ver;
+  let text = "Wallaflare v" + baseVer + " (Web: " + ver + ")";
   if (isCapacitorApp()) {
     const nativeVer = getRunningNativeVersion();
     const isOutdated = currentMinNativeVersion && compareSemVer(nativeVer, currentMinNativeVersion) < 0;

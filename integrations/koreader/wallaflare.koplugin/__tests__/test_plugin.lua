@@ -2050,6 +2050,85 @@ describe("10. Library Organization by Tag & Tag Sync Filter", function()
         assert_eq(remaining[1].id, 101, "Retained item must be the failed archive")
         Store:clearOutbox()
     end)
+
+    it("compares SemVer properly so older server versions never prompt a downgrade", function()
+        local Api = require("api")
+        assert_eq(Api.compareSemVer("1.2.0", "1.1.9"), 1, "1.2.0 > 1.1.9")
+        assert_eq(Api.compareSemVer("1.2.0", "1.2.0"), 0, "1.2.0 == 1.2.0")
+        assert_eq(Api.compareSemVer("1.1.9", "1.2.0"), -1, "1.1.9 < 1.2.0")
+        assert_eq(Api.compareSemVer("1.10.0", "1.2.0"), 1, "1.10.0 > 1.2.0")
+
+        local orig_req = Api.request
+        Api.request = function() return { version = "1.1.0" }, nil, 200 end
+        local is_newer_older, ver_older = Api.checkPluginUpdate("https://wallaflare.example.com", "tok", "1.2.0")
+        assert_eq(is_newer_older, false, "Older server version must not trigger update")
+        assert_eq(ver_older, "1.1.0")
+
+        Api.request = function() return { version = "1.2.1" }, nil, 200 end
+        local is_newer_higher, ver_higher = Api.checkPluginUpdate("https://wallaflare.example.com", "tok", "1.2.0")
+        assert_eq(is_newer_higher, true, "Newer server version must trigger update")
+        assert_eq(ver_higher, "1.2.1")
+        Api.request = orig_req
+    end)
+
+    it("does not leak auth token in downloadEpub URL query parameters", function()
+        local Api = require("api")
+        local captured_url = nil
+        local captured_auth = nil
+        local orig_https = package.loaded["ssl.https"]
+        local orig_req = orig_https.request
+        orig_https.request = function(opts)
+            captured_url = opts.url
+            captured_auth = opts.headers and opts.headers["Authorization"]
+            return 1, 500
+        end
+        local epub_path = test_sandbox_dir .. "/no_token_leak.epub"
+        Api.downloadEpub("https://wallaflare.example.com", "secret_bearer_tok", 42, epub_path)
+        orig_https.request = orig_req
+
+        assert_eq(captured_url, "https://wallaflare.example.com/api/entries/42/export.epub", "URL must not include token query params")
+        assert_eq(captured_auth, "Bearer secret_bearer_tok", "Authorization header must carry Bearer token")
+    end)
+
+    it("escapes control chars, quotes, backslashes, and handles empty tables in jsonEncode", function()
+        local orig_preload_json = package.preload["json"]
+        local orig_loaded_json = package.loaded["json"]
+        package.preload["json"] = function() error("no json") end
+        package.loaded["json"] = nil
+        local FallbackApi = dofile(plugin_root .. "/api.lua")
+        package.preload["json"] = orig_preload_json
+        package.loaded["json"] = orig_loaded_json
+
+        local encoded_str = FallbackApi.jsonEncode('a"b\\c\nd\te\1')
+        assert_eq(encoded_str, '"a\\"b\\\\c\\nd\\te\\u0001"', "Control chars and quotes must be JSON-escaped")
+        assert_eq(FallbackApi.jsonEncode({}), "{}", "Empty table must serialize as {}")
+        assert_eq(FallbackApi.jsonEncode(nil), "null", "nil must serialize as null")
+        assert_eq(FallbackApi.jsonEncode({ "x", "y" }), '["x","y"]', "Sequential array must serialize as JSON array")
+    end)
+
+    it("prompts once per session when sync reports a newer koplugin_version", function()
+        local w = Wallaflare:new{}
+        w.version = "1.1.1"
+        w.prompted_plugin_version = nil
+
+        -- Equal or older version should not prompt
+        assert_eq(w:promptPluginUpdateIfNewer("1.1.1"), false)
+        assert_eq(w:promptPluginUpdateIfNewer("1.1.0"), false)
+
+        -- Newer version should prompt once, then suppress repeat prompts in same session
+        local UIManager = require("ui/uimanager")
+        local confirm_shown = 0
+        local orig_show = UIManager.show
+        UIManager.show = function(_, widget)
+            if widget and widget.ok_text == "Update Now" then
+                confirm_shown = confirm_shown + 1
+            end
+        end
+        assert_eq(w:promptPluginUpdateIfNewer("1.1.2"), true)
+        assert_eq(w:promptPluginUpdateIfNewer("1.1.2"), false)
+        assert_eq(confirm_shown, 1, "ConfirmBox must show only once per session for a given version")
+        UIManager.show = orig_show
+    end)
 end)
 
 -- Cleanup sandbox

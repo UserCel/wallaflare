@@ -109,7 +109,6 @@ import {
   handleSaveServerConnection
 } from './modals/settings';
 import {
-  escapeHtml,
   htmlToMarkdown,
   shareOrDownloadBlob,
   exportMarkdown,
@@ -236,15 +235,15 @@ import {
 } from './reader/speed-read';
 // Wallaflare Modular Client Entry Point - Full Parity Architecture
 
-    let allEntries = [];
-    let cachedGlobalTags = [];
-    let currentFilter = (typeof window !== 'undefined' && (window.location.pathname === '/starred' || window.location.pathname === '/archive' || window.location.pathname === '/all'))
+    let allEntries: any[] = [];
+    let cachedGlobalTags: any[] = [];
+    let currentFilter: string = (typeof window !== 'undefined' && (window.location.pathname === '/starred' || window.location.pathname === '/archive' || window.location.pathname === '/all'))
       ? window.location.pathname.slice(1)
       : 'unread';
-    let activeArticleId = null;
-    let activeKeyboardPane = "list"; // "list" | "reader"
+    let activeArticleId: number | null = null;
+    let activeKeyboardPane: string = "list"; // "list" | "reader"
 
-    function setKeyboardPaneFocus(pane) {
+    function setKeyboardPaneFocus(pane: string) {
       activeKeyboardPane = pane;
       const paneReader = document.getElementById("paneReader");
       if (pane === "reader" && !isFocusMode && window.innerWidth >= 1024 && activeArticleId) {
@@ -255,7 +254,7 @@ import {
         document.body.classList.remove("reader-pane-focused");
       }
     }
-    let selectedArticleIds = new Set();
+    let selectedArticleIds = new Set<number>();
     let currentViewMode = 'list';
     let currentSortOrder = 'newest';
     let isFocusMode = false;
@@ -278,7 +277,7 @@ import {
       setTheme(activeTheme, false);
     }
 
-    function toggleReaderFocusMode(force) {
+    function toggleReaderFocusMode(force?: boolean) {
       if (typeof force === 'boolean') isFocusMode = force;
       else isFocusMode = !isFocusMode;
 
@@ -292,7 +291,7 @@ import {
       }
     }
 
-    function generateUnifiedArticleMenuHtml(opts) {
+    function generateUnifiedArticleMenuHtml(opts: any) {
       const { mode = 'card', item = null, items = [], closeFnName = 'closeAllCardMenus()' } = opts || {};
       const targetItem = item || (items && items.length === 1 ? items[0] : null);
 
@@ -430,7 +429,7 @@ import {
         '</button>';
     }
 
-    function toggleReaderMoreMenu(e) {
+    function toggleReaderMoreMenu(e?: Event) {
       if (e) e.stopPropagation();
       const menu = document.getElementById('readerMoreMenuDropdown');
       if (!menu) return;
@@ -508,7 +507,7 @@ import {
       return localStorage.getItem('wf_auth_token') || '';
     }
 
-    function setAuthToken(token) {
+    function setAuthToken(token: string) {
       if (token) {
         localStorage.setItem('wf_auth_token', token);
         try {
@@ -525,7 +524,7 @@ import {
       syncNativeServerConfig();
     }
 
-    async function authFetch(url, options = {}) {
+    async function authFetch(url: string, options: RequestInit = {}) {
       const fullUrl = url.startsWith('http') ? url : (getApiBaseUrl() + url);
       const headers = new Headers(options.headers || {});
       const token = getAuthToken();
@@ -550,7 +549,7 @@ import {
       const webVer = response.headers.get('X-Wallaflare-Web-Version');
       const minNative = response.headers.get('X-Wallaflare-Min-Native') || response.headers.get('X-Wallaflare-Min-Native-Version');
       if (webVer) {
-        checkCapacitorOtaFromVersion(webVer, minNative);
+        checkCapacitorOtaFromVersion(webVer, minNative || undefined);
       }
       return response;
     }
@@ -597,10 +596,10 @@ import {
       return 'Web Dashboard';
     }
 
-    async function handleLogin(e) {
+    async function handleLogin(e: Event) {
       e.preventDefault();
-      const input = document.getElementById('authKeyInput');
-      const submitBtn = document.getElementById('authSubmitBtn');
+      const input = document.getElementById('authKeyInput') as HTMLInputElement | null;
+      const submitBtn = document.getElementById('authSubmitBtn') as HTMLButtonElement | null;
       const errorBanner = document.getElementById('authErrorMsg');
       const token = input ? input.value.trim() : '';
       if (!token) return;
@@ -623,11 +622,11 @@ import {
           })
         });
 
-        const data = await exchangeRes.json().catch(() => ({}));
+        const data = (await exchangeRes.json().catch(() => ({}))) as any;
         if (exchangeRes.ok && data.token) {
           setAuthToken(data.token);
           hideAuthOverlay();
-          input.value = '';
+          if (input) input.value = '';
           showToast('✓ Library Unlocked');
           loadArticles(false);
         } else {
@@ -637,7 +636,7 @@ import {
             errorBanner.style.display = 'block';
           }
         }
-      } catch (err) {
+      } catch (err: any) {
         if (errorBanner) {
           errorBanner.textContent = 'Connection error. Please check server URL.';
           errorBanner.style.display = 'block';
@@ -678,7 +677,7 @@ import {
       }
     }
 
-    async function handleManualRefresh(btn) {
+    async function handleManualRefresh(btn: HTMLElement | null) {
       const svg = btn?.querySelector('svg') || btn;
       if (svg) svg.classList.add('is-refreshing-spin');
       try {
@@ -688,7 +687,12 @@ import {
       }
     }
 
-    // Keyboard Shortcuts & Modal Dismissal Hierarchy
+    function isEditableFocused(): boolean {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    }
     window.addEventListener('keydown', (e) => {
       // Speed Read Modal Interception (highest priority when active)
       if (isSpeedReadOpen()) {
@@ -697,9 +701,7 @@ import {
 
       // Ctrl+K / Cmd+K: Open Add URL dialog
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK') &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         e.preventDefault();
         openModal('addUrlModal');
         return;
@@ -707,9 +709,7 @@ import {
 
       // Ctrl+Shift+N / Cmd+Shift+N: Open Add Custom Text dialog
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'n' || e.key === 'N' || e.code === 'KeyN') &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         e.preventDefault();
         handleAddTextBtnClick();
         return;
@@ -717,9 +717,7 @@ import {
 
       // Ctrl+A / Cmd+A: Select all visible articles in the list
       if ((e.ctrlKey || e.metaKey) && (e.key === 'a' || e.key === 'A' || e.code === 'KeyA') &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (!modalOpen) {
           e.preventDefault();
@@ -734,9 +732,7 @@ import {
 
       // ? key: Toggle Keyboard Shortcuts Modal
       if ((e.key === '?' || (e.shiftKey && e.key === '/')) &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         e.preventDefault();
         const shortcutsModal = document.getElementById('shortcutsModal');
         if (shortcutsModal?.classList.contains('open')) {
@@ -760,13 +756,6 @@ import {
         }
       }
 
-      const isEditableFocused = () => {
-        const el = document.activeElement as HTMLElement | null;
-        if (!el) return false;
-        const tag = el.tagName;
-        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
-      };
-
       if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !isEditableFocused()) {
         e.preventDefault();
         document.getElementById('searchInput')?.focus();
@@ -782,7 +771,7 @@ import {
         }
 
         // 0. Blur and clear library search input if focused (preserves active article)
-        const searchInput = document.getElementById('searchInput');
+        const searchInput = document.getElementById('searchInput') as HTMLInputElement | null;
         if (document.activeElement === searchInput) {
           e.preventDefault();
           e.stopPropagation();
@@ -810,8 +799,8 @@ import {
         let dismissed = false;
         if (highlightToolbar && highlightToolbar.style.display !== 'none') {
           highlightToolbar.style.display = 'none';
-          activeSelectionRange = null;
-          activeSelectedQuote = '';
+          (window as any).activeSelectionRange = null;
+          (window as any).activeSelectedQuote = '';
           dismissed = true;
         }
         if (annHeader && annHeader.style.display !== 'none') {
@@ -979,10 +968,7 @@ import {
       }
 
       // Pane Switching: ArrowRight (focus reader) / ArrowLeft (focus article list)
-      if (e.key === 'ArrowRight' &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+      if (e.key === 'ArrowRight' && !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (!modalOpen && activeArticleId) {
           e.preventDefault();
@@ -991,10 +977,7 @@ import {
         }
       }
 
-      if (e.key === 'ArrowLeft' &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+      if (e.key === 'ArrowLeft' && !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (!modalOpen) {
           if (activeKeyboardPane === 'reader') {
@@ -1013,9 +996,7 @@ import {
 
       // Smooth Reader Scrolling: Space / Shift+Space / PageDown / PageUp
       if ((e.key === ' ' || e.key === 'Space' || e.code === 'Space' || e.key === 'PageDown' || e.key === 'PageUp') &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (!modalOpen && activeKeyboardPane === 'reader' && activeArticleId) {
           e.preventDefault();
@@ -1031,9 +1012,7 @@ import {
 
       // Shift+Up / Shift+Down: Extend selection
       if (e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp') &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (!modalOpen) {
           const visibleEntries = getFilteredEntries();
@@ -1064,9 +1043,7 @@ import {
 
       // Keyboard Navigation / Scrolling: j / k / ArrowDown / ArrowUp
       if ((e.key === 'j' || e.key === 'ArrowDown' || e.key === 'k' || e.key === 'ArrowUp') &&
-          document.activeElement?.tagName !== 'INPUT' &&
-          document.activeElement?.tagName !== 'TEXTAREA' &&
-          !document.activeElement?.isContentEditable) {
+          !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (modalOpen) return;
 
@@ -1110,7 +1087,7 @@ import {
       }
 
       // 'r' key for Speed Read (RSVP)
-      if ((e.key === 'r' || e.key === 'R') && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !document.activeElement.isContentEditable) {
+      if ((e.key === 'r' || e.key === 'R') && !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open, .speed-read-overlay.open');
         if (!modalOpen && activeArticleId) {
           e.preventDefault();
@@ -1119,11 +1096,11 @@ import {
       }
 
       // 'f' key for Focus Mode
-      if (e.key === 'f' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA' && !document.activeElement.isContentEditable) {
+      if (e.key === 'f' && !isEditableFocused()) {
         const modalOpen = document.querySelector('.modal-backdrop.open, .tag-modal-overlay.open');
         if (!modalOpen && window.innerWidth >= 1024 && activeArticleId) {
           e.preventDefault();
-          toggleReaderFocusMode();
+          toggleReaderFocusMode(undefined);
         }
       }
 
@@ -1167,7 +1144,7 @@ import {
         if (!modalOpen) {
           if (isSelectionMode() && selectedArticleIds.size > 0) {
             e.preventDefault();
-            openBatchTagModal();
+            openTagModal(Array.from(selectedArticleIds));
           } else if (activeArticleId) {
             e.preventDefault();
             openTagModal(activeArticleId);
@@ -1244,8 +1221,8 @@ import {
       let dismissed = false;
       if (highlightToolbar && highlightToolbar.style.display !== 'none') {
         highlightToolbar.style.display = 'none';
-        activeSelectionRange = null;
-        activeSelectedQuote = '';
+        (window as any).activeSelectionRange = null;
+        (window as any).activeSelectedQuote = '';
         dismissed = true;
       }
       if (annHeader && annHeader.style.display !== 'none') {
@@ -1430,19 +1407,18 @@ import {
       } catch (e) {}
     }
 
-    function navigateTo(path) {
+    function navigateTo(path: string) {
       history.pushState({}, '', path);
       handleRouteState();
     }
 
     // Article Loading, Pagination & Caching
     let isLoadingArticles = false;
-        hasCompletedInitialLoad = true;
     let currentArticlesPage = 1;
     let totalArticlesPages = 1;
     let totalArticlesCount = 0;
     let isLoadingMoreArticles = false;
-    let serverLibraryCounts = null;
+    let serverLibraryCounts: any = null;
     let currentSyncRev = parseInt(localStorage.getItem('wf_sync_rev') || '0', 10);
 
     // -------------------------------------------------------------
@@ -1452,7 +1428,7 @@ import {
     let hasCompletedInitialLoad = false;
     let lastOfflineToastTime = 0;
 
-    function updateOfflineUI(offline) {
+    function updateOfflineUI(offline: boolean) {
       const stateChanged = (isOfflineMode !== offline);
       if (!stateChanged && hasCompletedInitialLoad) {
         return;
@@ -1572,10 +1548,11 @@ import {
       try {
         const sortParam = currentSortOrder || 'newest';
         const sinceParam = (allEntries.length > 0 && currentSyncRev > 0) ? ('&since_rev=' + currentSyncRev) : '';
-        const res = await authFetch('/api/sync.json?page=1&perPage=50&sort=' + encodeURIComponent(sortParam) + sinceParam + '&_t=' + Date.now());
+        const cookiesParam = isCapacitorApp() ? '&include_cookies=1' : '';
+        const res = await authFetch('/api/sync.json?page=1&perPage=50&sort=' + encodeURIComponent(sortParam) + sinceParam + cookiesParam + '&_t=' + Date.now());
         if (res.ok) {
           updateOfflineUI(false);
-          const data = await res.json();
+          const data = (await res.json()) as any;
           const wpmChanged = syncReadingWpmFromServer(data.reading_wpm);
           if (wpmChanged) {
             updateReadingWpmUI();
@@ -1666,7 +1643,7 @@ import {
               try {
                 const pageRes = await authFetch('/api/sync.json?page=' + p + '&perPage=50&sort=' + encodeURIComponent(sortParam) + sinceParam + '&_t=' + Date.now());
                 if (!pageRes.ok) break;
-                const pageData = await pageRes.json();
+                const pageData = (await pageRes.json()) as any;
                 if (Array.isArray(pageData.entries)) rawFreshEntries.push(...pageData.entries);
                 if (Array.isArray(pageData.deleted_ids)) allDeletedIds.push(...pageData.deleted_ids);
                 if (pageData.sync_rev) finalSyncRev = pageData.sync_rev;
@@ -1686,19 +1663,21 @@ import {
             setCachedGlobalTags(data.tags);
           }
           if (Array.isArray(data.site_cookies)) {
-            const cookiesJson = JSON.stringify(data.site_cookies);
-            const cookiesChanged = cookiesJson !== localStorage.getItem('wf_last_synced_cookies');
             cachedSiteCookies = data.site_cookies;
             renderSiteCookiesList();
 
-            if (cookiesChanged) {
-              localStorage.setItem('wf_last_synced_cookies', cookiesJson);
-              if (typeof (window as any).AndroidNative !== 'undefined' && typeof (window as any).AndroidNative.syncAllDomainCookies === 'function') {
-                (window as any).AndroidNative.syncAllDomainCookies(cookiesJson);
-              } else if (isCapacitorApp() && typeof window.Capacitor !== 'undefined') {
-                const nativePlugin = window.Capacitor.Plugins?.WallaflareNative;
-                if (nativePlugin && typeof nativePlugin.syncAllDomainCookies === 'function') {
-                  nativePlugin.syncAllDomainCookies({ sites: cachedSiteCookies }).catch(() => {});
+            if (isCapacitorApp() || typeof (window as any).AndroidNative !== 'undefined') {
+              const cookiesJson = JSON.stringify(data.site_cookies);
+              const cookiesChanged = cookiesJson !== localStorage.getItem('wf_last_synced_cookies');
+              if (cookiesChanged) {
+                localStorage.setItem('wf_last_synced_cookies', cookiesJson);
+                if (typeof (window as any).AndroidNative !== 'undefined' && typeof (window as any).AndroidNative.syncAllDomainCookies === 'function') {
+                  (window as any).AndroidNative.syncAllDomainCookies(cookiesJson);
+                } else if (isCapacitorApp() && typeof window.Capacitor !== 'undefined') {
+                  const nativePlugin = window.Capacitor.Plugins?.WallaflareNative;
+                  if (nativePlugin && typeof nativePlugin.syncAllDomainCookies === 'function') {
+                    nativePlugin.syncAllDomainCookies({ sites: cachedSiteCookies }).catch(() => {});
+                  }
                 }
               }
             }
@@ -1774,7 +1753,7 @@ import {
           const fallbackRes = await authFetch('/api/entries.json?page=1&perPage=50&sort=' + encodeURIComponent(sortParam) + '&_t=' + Date.now()).catch(() => null);
           if (fallbackRes && fallbackRes.ok) {
             updateOfflineUI(false);
-            const data = await fallbackRes.json();
+            const data = (await fallbackRes.json()) as any;
             allEntries = Array.isArray(data) ? data : (data._embedded?.items || []);
             currentArticlesPage = data.page || 1;
             totalArticlesPages = data.pages || 1;
@@ -1787,7 +1766,7 @@ import {
             handleConnectionFailure(silent);
           }
         }
-      } catch (err) {
+      } catch (err: any) {
         handleConnectionFailure(silent);
       } finally {
         isLoadingArticles = false;
@@ -1797,7 +1776,7 @@ import {
 
     let isDownloadingLibrary = false;
 
-    async function downloadRemainingLibraryInBackground(totalPages, totalCount) {
+    async function downloadRemainingLibraryInBackground(totalPages: number, totalCount: number) {
       if (isDownloadingLibrary || totalPages <= 1) return;
       isDownloadingLibrary = true;
 
@@ -1809,7 +1788,7 @@ import {
           const res = await authFetch('/api/entries.json?page=' + p + '&perPage=50&sort=newest&_t=' + Date.now());
           if (!res.ok) break;
 
-          const pageData = await res.json();
+          const pageData = (await res.json()) as any;
           const items = Array.isArray(pageData) ? pageData : (pageData._embedded?.items || []);
           if (!Array.isArray(items) || items.length === 0) break;
 
@@ -1827,7 +1806,7 @@ import {
           syncLocalEntriesCache(allEntries, cachedGlobalTags, serverLibraryCounts);
           filterArticles();
         }
-      } catch (err) {
+      } catch (err: any) {
         console.warn('Background library sync paused:', err);
       } finally {
         isDownloadingLibrary = false;
@@ -1862,7 +1841,7 @@ import {
         const sortParam = currentSortOrder || 'newest';
         const res = await authFetch('/api/entries.json?page=' + nextPage + '&perPage=50&sort=' + encodeURIComponent(sortParam) + '&_t=' + Date.now());
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as any;
           const newItems = Array.isArray(data) ? data : (data._embedded?.items || []);
           if (newItems.length > 0) {
             const existingIds = new Set(allEntries.map(e => e.id));
@@ -1997,13 +1976,13 @@ import {
         updateCounts();
         renderSidebarTags();
         filterArticles();
-      } catch (err) {}
+      } catch (err: any) {}
     }
 
     // -------------------------------------------------------------
     // Native Android Share Intent & Background Buffer Bridge
     // -------------------------------------------------------------
-    window.prependSavedArticles = function(articles) {
+    window.prependSavedArticles = function(articles: any) {
       if (!articles) return;
       const list = Array.isArray(articles) ? articles : [articles];
       let changed = false;
@@ -2052,7 +2031,7 @@ import {
       loadArticles(true);
     };
 
-    function syncLocalEntriesCache(entries, tags, counts) {
+    function syncLocalEntriesCache(entries?: any[], tags?: any[], counts?: any) {
       try {
         if (entries !== undefined) {
           const lightEntries = (entries || []).map((e: any) => {
@@ -2068,12 +2047,13 @@ import {
           setCachedGlobalTags(tags || []);
         }
         if (counts !== undefined) localStorage.setItem('wf_cached_counts', JSON.stringify(counts || null));
-      } catch (err) {}
+      } catch (err: any) {}
       saveArticlesToOfflineDb(entries || []);
     }
 
     function getFilteredEntries() {
-      const search = (document.getElementById('searchInput')?.value || '').toLowerCase();
+      const searchEl = document.getElementById('searchInput') as HTMLInputElement | null;
+      const search = (searchEl?.value || '').toLowerCase();
       let filtered = allEntries;
 
       if (currentFilter === 'unread') {
@@ -2089,7 +2069,7 @@ import {
         const filterLower = activeTag.toLowerCase().trim();
         filtered = filtered.filter(e => {
           const tags = Array.isArray(e.tags) ? e.tags : [];
-          return tags.some(t => {
+          return tags.some((t: any) => {
             const label = typeof t === 'string' ? t : (t.label || t.name || t.slug || '');
             const slug = typeof t === 'string' ? t : (t.slug || t.label || t.name || '');
             return (slug && slug.toLowerCase() === filterLower) || (label && label.toLowerCase() === filterLower);
@@ -2104,10 +2084,10 @@ import {
       return sortEntries(filtered);
     }
 
-    function sortEntries(entries) {
+    function sortEntries(entries: any[]) {
       const list = [...entries];
       if (currentSortOrder === 'oldest') {
-        return list.sort((a, b) => new Date(a.created_at || 0) - new Date(b.created_at || 0));
+        return list.sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
       } else if (currentSortOrder === 'shortest') {
         return list.sort((a, b) => (a.reading_time || 1) - (b.reading_time || 1));
       } else if (currentSortOrder === 'longest') {
@@ -2116,7 +2096,7 @@ import {
         return list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
       }
       // newest
-      return list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+      return list.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
     }
 
     function filterArticles() {
@@ -2137,7 +2117,7 @@ import {
     }
 
     function clearSearch() {
-      const input = document.getElementById('searchInput');
+      const input = document.getElementById('searchInput') as HTMLInputElement | null;
       if (input) input.value = '';
       filterArticles();
     }
@@ -2145,12 +2125,12 @@ import {
     let currentRenderLimit = 40;
     const RENDER_CHUNK_SIZE = 30;
 
-    function renderArticles(entries) {
+    function renderArticles(entries: any[]) {
       currentRenderLimit = 40;
       renderArticlesChunked(entries);
     }
 
-    function renderArticlesChunked(entries) {
+    function renderArticlesChunked(entries: any[]) {
       const grid = document.getElementById('articlesGrid');
       const empty = document.getElementById('emptyState');
       if (!grid) return;
@@ -2159,7 +2139,8 @@ import {
         grid.innerHTML = '';
         if (empty) {
           empty.style.display = 'flex';
-          const search = (document.getElementById('searchInput')?.value || '').trim();
+          const searchEl = document.getElementById('searchInput') as HTMLInputElement | null;
+      const search = (searchEl?.value || '').trim();
 
           let iconSvg = '';
           let title = '';
@@ -2175,7 +2156,7 @@ import {
             const activeTag = getSelectedTagFilter();
             iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>';
             title = 'No tagged articles';
-            desc = 'No articles tagged with #' + escapeHtml(activeTag);
+            desc = 'No articles tagged with #' + escapeHtml(activeTag || '');
             actionsHtml = '<button type="button" class="empty-state-btn" onclick="filterByTag(null)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg><span>Clear Tag Filter</span></button>';
           } else if (currentFilter === 'starred') {
             iconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>';
@@ -2208,7 +2189,7 @@ import {
       if (empty) empty.style.display = 'none';
 
       const visibleSlice = entries.slice(0, currentRenderLimit);
-      grid.innerHTML = visibleSlice.map(item => {
+      grid.innerHTML = visibleSlice.map((item: any) => {
         const domain = item.domain_name || 'direct-input';
         const rawAuthor = item.author || (Array.isArray(item.published_by) && item.published_by.length > 0 ? item.published_by[0] : '');
         const author = (rawAuthor && rawAuthor !== 'wallaflare' && rawAuthor !== 'Unknown') ? rawAuthor : '';
@@ -2227,7 +2208,7 @@ import {
           : '';
 
         const tags = Array.isArray(item.tags) ? item.tags : [];
-        const tagsListHtml = tags.map(t => {
+        const tagsListHtml = tags.map((t: any) => {
           const label = typeof t === 'string' ? t : (t.label || t.name || t.slug);
           const slug = typeof t === 'string' ? t : (t.slug || t.label || t.name);
           const safeSlug = escapeHtml(slug).replace(/'/g, "\\'");
@@ -2280,13 +2261,13 @@ import {
       updateArticlesFooterStatus();
     }
 
-    let cardLongPressTimer = null;
+    let cardLongPressTimer: any = null;
     let cardTouchStartX = 0;
     let cardTouchStartY = 0;
     let cardLongPressTriggered = false;
 
-    function handleCardTouchStart(e, id) {
-      if (e.target.closest('button, a, .card-dropdown-menu, .card-select-wrap, .tag-badge')) return;
+    function handleCardTouchStart(e: TouchEvent, id: number) {
+      if ((e.target as HTMLElement | null)?.closest('button, a, .card-dropdown-menu, .card-select-wrap, .tag-badge')) return;
       cardLongPressTriggered = false;
       cardTouchStartX = e.touches[0].clientX;
       cardTouchStartY = e.touches[0].clientY;
@@ -2294,11 +2275,11 @@ import {
       cardLongPressTimer = setTimeout(() => {
         cardLongPressTriggered = true;
         triggerHaptic('medium');
-        toggleArticleSelection(id);
+        toggleArticleSelection(id, undefined);
       }, 420);
     }
 
-    function handleCardTouchMove(e) {
+    function handleCardTouchMove(e: TouchEvent) {
       if (!cardLongPressTimer) return;
       const currentX = e.touches[0].clientX;
       const currentY = e.touches[0].clientY;
@@ -2308,7 +2289,7 @@ import {
       }
     }
 
-    function handleCardTouchEnd(e) {
+    function handleCardTouchEnd(_e: TouchEvent) {
       if (cardLongPressTimer) {
         clearTimeout(cardLongPressTimer);
         cardLongPressTimer = null;
@@ -2318,9 +2299,9 @@ import {
       }
     }
 
-    function handleCardClick(e, id) {
+    function handleCardClick(e: MouseEvent, id: number) {
       setKeyboardPaneFocus("list");
-      if (e.target.closest('button, a, .card-dropdown-menu, .card-select-wrap, .tag-badge')) return;
+      if ((e.target as HTMLElement | null)?.closest('button, a, .card-dropdown-menu, .card-select-wrap, .tag-badge')) return;
 
       if (cardLongPressTriggered) {
         cardLongPressTriggered = false;
@@ -2332,12 +2313,12 @@ import {
         if (selectedArticleIds.size === 0 && activeArticleId && activeArticleId !== id) {
           selectedArticleIds.add(activeArticleId);
         }
-        toggleArticleSelection(id);
+        toggleArticleSelection(id, undefined);
         return;
       }
 
       if (isSelectionMode()) {
-        toggleArticleSelection(id);
+        toggleArticleSelection(id, undefined);
       } else {
         openReader(id);
       }
@@ -2345,7 +2326,7 @@ import {
 
     // 3-Pane Reader open & close
     // Capacitor Status Bar Handler for Mobile App
-    let readerTopBarAutoHideTimer = null;
+    let readerTopBarAutoHideTimer: any = null;
     let lastReaderScrollTop = 0;
     let readerScrollAnchorY = 0;
     let readerScrollDirection = 'none';
@@ -2400,9 +2381,9 @@ import {
       }, delay);
     }
 
-    function handleReaderBodyClick(e) {
+    function handleReaderBodyClick(e: MouseEvent) {
       setKeyboardPaneFocus("reader");
-      if (e.target.closest('a, button, mark, input, .annotation-note-card, .reader-top-bar, .reader-appearance-popover')) return;
+      if ((e.target as HTMLElement | null)?.closest('a, button, mark, input, .annotation-note-card, .reader-top-bar, .reader-appearance-popover')) return;
       const sel = window.getSelection();
       if (sel && sel.toString().trim().length > 0) return;
 
@@ -2415,7 +2396,7 @@ import {
       }
     }
 
-    async function openReader(id, pushHistory = true) {
+    async function openReader(id: number, pushHistory = true) {
       let item = allEntries.find(e => e.id === id);
 
       if (!item || !item.content) {
@@ -2469,7 +2450,8 @@ import {
       }
 
       // 1. Update title and meta
-      document.getElementById('readerTitle').textContent = item.title;
+      const readerTitleEl = document.getElementById('readerTitle');
+      if (readerTitleEl) readerTitleEl.textContent = item.title;
 
       const rawAuthor = item.author || (Array.isArray(item.published_by) && item.published_by.length > 0 ? item.published_by[0] : '');
       const author = (rawAuthor && rawAuthor !== 'wallaflare' && rawAuthor !== 'Unknown') ? rawAuthor : '';
@@ -2498,16 +2480,20 @@ import {
         metaParts.push('<a href="' + escapeHtml(item.url) + '" target="_blank" rel="noopener" class="reader-original-link"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg><span>Original Link</span></a>');
       }
 
-      document.getElementById('readerMeta').innerHTML = metaParts.join('<span class="meta-divider">&bull;</span>');
+      const readerMetaEl = document.getElementById('readerMeta');
+      if (readerMetaEl) readerMetaEl.innerHTML = metaParts.join('<span class="meta-divider">&bull;</span>');
 
       const coverWrap = document.getElementById('readerCoverWrap');
-      if (item.preview_picture) {
-        coverWrap.innerHTML = '<div class="reader-cover"><img src="' + escapeHtml(item.preview_picture) + '" alt="Cover" class="reader-cover-img" onerror="this.parentElement.remove()" /></div>';
-      } else {
-        coverWrap.innerHTML = '';
+      if (coverWrap) {
+        if (item.preview_picture) {
+          coverWrap.innerHTML = '<div class="reader-cover"><img src="' + escapeHtml(item.preview_picture) + '" alt="Cover" class="reader-cover-img" onerror="this.parentElement.remove()" /></div>';
+        } else {
+          coverWrap.innerHTML = '';
+        }
       }
 
       const readerBodyEl = document.getElementById('readerBody');
+      if (!readerBodyEl) return;
       const scrollEl = document.getElementById('readerScrollContainer');
       const contentWrapEl = scrollEl?.querySelector('.reader-content-wrap') as HTMLElement;
 
@@ -2530,12 +2516,13 @@ import {
       (readerBodyEl as any)._rawCleanContent = rawContent;
       try {
         readerBodyEl.querySelectorAll('*[style]').forEach(el => {
-          const style = (el.getAttribute('style') || '').toLowerCase();
-          if (/font-weight\s*:\s*(bold|[6-9]00)/.test(style) && el.tagName !== 'STRONG' && el.tagName !== 'B') {
-            el.style.fontWeight = '700';
+          const htmlEl = el as HTMLElement;
+          const style = (htmlEl.getAttribute('style') || '').toLowerCase();
+          if (/font-weight\s*:\s*(bold|[6-9]00)/.test(style) && htmlEl.tagName !== 'STRONG' && htmlEl.tagName !== 'B') {
+            htmlEl.style.fontWeight = '700';
           }
-          if (/font-style\s*:\s*italic/.test(style) && el.tagName !== 'EM' && el.tagName !== 'I') {
-            el.style.fontStyle = 'italic';
+          if (/font-style\s*:\s*italic/.test(style) && htmlEl.tagName !== 'EM' && htmlEl.tagName !== 'I') {
+            htmlEl.style.fontStyle = 'italic';
           }
         });
       } catch (e) {}
@@ -2560,20 +2547,20 @@ import {
 
       // RTL handling
       const isRtl = (item.language && ['he', 'iw', 'ar', 'fa', 'ur', 'yi'].includes(item.language.toLowerCase().split('-')[0])) || isRtlText(item.title + ' ' + (item.text || item.content || ''));
-      const readerTitleEl = document.getElementById('readerTitle');
-      const readerMetaEl = document.getElementById('readerMeta');
+      const readerTitleEl2 = document.getElementById('readerTitle');
+      const readerMetaEl2 = document.getElementById('readerMeta');
       if (isRtl) {
         contentWrapEl?.classList.add('is-rtl');
         contentWrapEl?.setAttribute('dir', 'rtl');
         readerBodyEl.setAttribute('dir', 'rtl');
-        readerTitleEl?.setAttribute('dir', 'rtl');
-        readerMetaEl?.removeAttribute('dir');
+        readerTitleEl2?.setAttribute('dir', 'rtl');
+        readerMetaEl2?.removeAttribute('dir');
       } else {
         contentWrapEl?.classList.remove('is-rtl');
         contentWrapEl?.removeAttribute('dir');
         readerBodyEl.setAttribute('dir', 'ltr');
-        readerTitleEl?.removeAttribute('dir');
-        readerMetaEl?.removeAttribute('dir');
+        readerTitleEl2?.removeAttribute('dir');
+        readerMetaEl2?.removeAttribute('dir');
       }
 
       // Show Reader in Pane 3
@@ -2587,7 +2574,7 @@ import {
 
       // Mark active card with .is-reading
       document.querySelectorAll('.article-card').forEach(c => {
-        const cId = parseInt(c.dataset.id, 10);
+        const cId = parseInt((c as HTMLElement).dataset.id || '0', 10);
         if (cId === id) c.classList.add('is-reading');
         else c.classList.remove('is-reading');
       });
@@ -2726,7 +2713,7 @@ import {
     }
 
     
-    function getReadingProgressText(item, savedRatio) {
+    function getReadingProgressText(item: any, savedRatio: number) {
       const totalMin = scaleReadingMinutes(item.reading_time);
       const progressPct = Math.round(savedRatio * 100);
       if (progressPct >= 95) return 'Finished (' + totalMin + 'm)';
@@ -2734,7 +2721,7 @@ import {
       return totalMin + ' min read';
     }
 
-    function updateCardReadingProgress(id, ratio) {
+    function updateCardReadingProgress(id: number, ratio: number) {
       const item = allEntries.find(e => e.id === id);
       if (!item) return;
       const progressEl = document.getElementById('card-progress-' + id);
@@ -2744,7 +2731,7 @@ import {
     }
 
     // Article actions
-    async function toggleStar(id, current) {
+    async function toggleStar(id: number, current: any) {
       const next = current ? 0 : 1;
       const item = allEntries.find(e => e.id === id);
       if (item) item.is_starred = next;
@@ -2766,7 +2753,7 @@ import {
       enqueueMutation('toggle_star', { id: id, is_starred: next });
     }
 
-    async function toggleArchive(id, current) {
+    async function toggleArchive(id: number, current: any) {
       const next = current ? 0 : 1;
       const item = allEntries.find(e => e.id === id);
       if (item) item.is_archived = next;
@@ -2794,7 +2781,7 @@ import {
       if (item) await toggleArchive(activeArticleId, item.is_archived);
     }
 
-    async function deleteEntryAction(id) {
+    async function deleteEntryAction(id: number) {
       const ok = await showConfirmDialog('Delete Article', 'Are you sure you want to delete this article?\n\nThis action cannot be undone.', 'Delete Article', true);
       if (!ok) return;
 
@@ -2827,7 +2814,7 @@ import {
       if (activeArticleId) refetchArticleContent(activeArticleId);
     }
 
-    async function refetchArticleContent(id) {
+    async function refetchArticleContent(id: number) {
       closeReaderMoreMenu();
       const item = allEntries.find(e => e.id === id);
       if (!item || !item.url) return;
@@ -2844,10 +2831,10 @@ import {
       try {
         const res = await authFetch('/api/entries/' + id + '/reload.json', { method: 'PATCH' });
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
+          const errData = (await res.json().catch(() => ({}))) as any;
           throw new Error(errData.error || ('HTTP ' + res.status));
         }
-        const updated = await res.json();
+        const updated = (await res.json()) as any;
         const idx = allEntries.findIndex(e => e.id === id);
         if (idx >= 0) allEntries[idx] = updated;
         else allEntries.unshift(updated);
@@ -2862,24 +2849,24 @@ import {
         });
 
         showToast('✓ Article content re-fetched successfully!');
-      } catch (err) {
+      } catch (err: any) {
         showToast(err.message || 'Failed to re-fetch article', true);
       }
     }
 
-    function copySyncValue(elementId, btn) {
+    function copySyncValue(elementId: string, btn: HTMLElement | null) {
       const el = document.getElementById(elementId);
       const fullUrl = el?.getAttribute('data-full-url') || el?.textContent?.trim() || '';
       if (fullUrl) copyDirectText(fullUrl, btn);
     }
 
-    function copySyncOpdsAuthUrl(btn) {
+    function copySyncOpdsAuthUrl(btn: HTMLElement | null) {
       const el = document.getElementById('syncOpdsAuthUrl');
       const fullUrl = el?.getAttribute('data-full-url') || el?.textContent?.trim() || '';
       if (fullUrl) copyDirectText(fullUrl, btn);
     }
 
-    function updateOpdsTokenBadge(hasDedicatedReadToken) {
+    function updateOpdsTokenBadge(hasDedicatedReadToken: boolean) {
       const opdsBadgeEl = document.getElementById('syncOpdsTokenStatusBadge');
       const helpEl = document.getElementById('syncOpdsCredentialsHelp');
 
@@ -2914,7 +2901,7 @@ import {
     }
 
     // View Modes (List / Grid / Compact) & Sorting
-    function setViewMode(mode) {
+    function setViewMode(mode: string) {
       currentViewMode = mode;
       localStorage.setItem('wf_view_mode', mode);
       const grid = document.getElementById('articlesGrid');
@@ -2963,7 +2950,7 @@ import {
       }
     }
 
-    function sortEntriesLocally(entries, order) {
+    function sortEntriesLocally(entries: any[], order: string) {
       if (!Array.isArray(entries) || entries.length <= 1) return entries;
       const sorted = [...entries];
       if (order === 'oldest') {
@@ -2980,7 +2967,7 @@ import {
       return sorted;
     }
 
-    function setSortOrder(order) {
+    function setSortOrder(order: string) {
       currentSortOrder = order;
       localStorage.setItem('wf_sort_order', order);
       closeAllCardMenus();
@@ -2991,22 +2978,22 @@ import {
     }
 
     function handleSearchInput() {
-      const input = document.getElementById(searchInput);
-      const clearBtn = document.getElementById(searchClearBtn);
-      if (clearBtn) clearBtn.style.display = input && input.value ? inline-flex : none;
+      const input = document.getElementById('searchInput') as HTMLInputElement | null;
+      const clearBtn = document.getElementById('searchClearBtn');
+      if (clearBtn) clearBtn.style.display = input && input.value ? 'inline-flex' : 'none';
       filterArticles();
     }
 
     function clearSearchInput() {
-      const input = document.getElementById('searchInput');
+      const input = document.getElementById('searchInput') as HTMLInputElement | null;
       const clearBtn = document.getElementById('searchClearBtn');
       if (input) input.value = '';
       if (clearBtn) clearBtn.style.display = 'none';
       filterArticles();
     }
 
-    function handleSearchInputKeydown(e) {
-      const input = document.getElementById('searchInput');
+    function handleSearchInputKeydown(e: KeyboardEvent) {
+      const input = document.getElementById('searchInput') as HTMLInputElement | null;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -3039,7 +3026,7 @@ import {
       return selectedArticleIds.size > 0;
     }
 
-    function toggleArticleSelection(id, force) {
+    function toggleArticleSelection(id: number | string, force?: boolean) {
       const numId = typeof id === 'string' ? parseInt(id, 10) : Number(id);
       if (typeof force === 'boolean') {
         if (force) selectedArticleIds.add(numId);
@@ -3115,7 +3102,7 @@ import {
       }
 
       document.querySelectorAll('.article-card').forEach(card => {
-        const id = parseInt(card.dataset.id, 10);
+        const id = parseInt((card as HTMLElement).dataset.id || '0', 10);
         const isSelected = selectedArticleIds.has(id);
         card.classList.toggle('is-selected', isSelected);
         const checkbox = card.querySelector('.card-checkbox');
@@ -3265,7 +3252,7 @@ import {
     }
 
     function toggleFocusMode() {
-      toggleReaderFocusMode();
+      toggleReaderFocusMode(undefined);
     }
 
     function batchManageTags() {
@@ -3306,7 +3293,7 @@ import {
       enqueueMutation('batch_delete', { ids: deleteIds, snapshots: items });
     }
 
-    function toggleMobileNavMenu(e) {
+    function toggleMobileNavMenu(e?: Event) {
       if (e) e.stopPropagation();
       const drawer = document.getElementById('mobileNavDropdown');
       const backdrop = document.getElementById('mobileNavBackdrop');
@@ -3342,7 +3329,7 @@ import {
       } catch (e) {}
     }
 
-    function setupElasticOverscroll(scrollContainer, targetElement, options = { allowPullDown: true, allowPullUp: true }) {
+    function setupElasticOverscroll(scrollContainer: any, targetElement: any, options = { allowPullDown: true, allowPullUp: true }) {
       if (!scrollContainer) return;
       const target = targetElement || scrollContainer.firstElementChild || scrollContainer;
       let startY = 0;
@@ -3350,7 +3337,7 @@ import {
       let isTracking = false;
       let currentPull = 0;
 
-      scrollContainer.addEventListener('touchstart', (e) => {
+      scrollContainer.addEventListener('touchstart', (e: TouchEvent) => {
         if (!e.touches || e.touches.length !== 1) return;
         startY = e.touches[0].clientY;
         startX = e.touches[0].clientX;
@@ -3359,7 +3346,7 @@ import {
         target.style.transition = 'none';
       }, { passive: true });
 
-      scrollContainer.addEventListener('touchmove', (e) => {
+      scrollContainer.addEventListener('touchmove', (e: TouchEvent) => {
         if (!e.touches || e.touches.length !== 1) return;
         const currentY = e.touches[0].clientY;
         const currentX = e.touches[0].clientX;
@@ -3443,7 +3430,7 @@ import {
       let isTracking = false;
       let isHorizontal = false;
 
-      const handleTouchStart = (e) => {
+      const handleTouchStart = (e: TouchEvent) => {
         if (!drawer.classList.contains('open')) return;
         if (!e.touches || e.touches.length !== 1) return;
         startX = e.touches[0].clientX;
@@ -3455,7 +3442,7 @@ import {
         backdrop.style.transition = 'none';
       };
 
-      const handleTouchMove = (e) => {
+      const handleTouchMove = (e: TouchEvent) => {
         if (!isTracking || !e.touches || e.touches.length !== 1) return;
         currentX = e.touches[0].clientX;
         const currentY = e.touches[0].clientY;
@@ -3526,7 +3513,7 @@ import {
 
     let contextMenuArticleId = null;
 
-    function handleCardContextMenu(e, id) {
+    function handleCardContextMenu(e: any, id: number) {
       e.preventDefault();
       e.stopPropagation();
 
@@ -3551,22 +3538,22 @@ import {
     function handleExportBatchEpub() {
       closeCardContextMenu();
       closeBatchMenu();
-      exportBatchZip('epub');
+      handleBatchExportEpub();
     }
 
     function handleExportBatchMarkdown() {
       closeCardContextMenu();
       closeBatchMenu();
-      exportBatchZip('markdown');
+      handleBatchExportMarkdown();
     }
 
     function handleExportBatchJson() {
       closeCardContextMenu();
       closeBatchMenu();
-      exportBatchZip('json');
+      handleBatchExportJson();
     }
 
-    function openBatchContextMenu(clientX, clientY) {
+    function openBatchContextMenu(clientX: number, clientY: number) {
       closeAllCardMenus();
       closeHighlightPopover();
       closeReaderAppearancePopover();
@@ -3605,7 +3592,7 @@ import {
       if (backdrop) backdrop.style.display = 'block';
     }
 
-    function openCardContextMenu(clientX, clientY, id) {
+    function openCardContextMenu(clientX: number, clientY: number, id: number) {
       const item = allEntries.find(e => e.id === id);
       if (!item) return;
       contextMenuArticleId = id;
@@ -3652,7 +3639,7 @@ import {
       document.getElementById('contextExportWrap')?.classList.toggle('expanded');
     }
 
-    function openArticleOriginalLink(id) {
+    function openArticleOriginalLink(id: number) {
       const item = allEntries.find(e => e.id === id);
       if (item && item.url) {
         window.open(item.url, '_blank', 'noopener,noreferrer');
@@ -3662,11 +3649,11 @@ import {
 
 
         
-    async function handleConfirmWipeDatabase(e) {
+    async function handleConfirmWipeDatabase(e: Event) {
       e.preventDefault();
-      const passInput = document.getElementById('wipeDbPasswordInput');
+      const passInput = document.getElementById('wipeDbPasswordInput') as HTMLInputElement | null;
       const errEl = document.getElementById('wipeDbErrorMsg');
-      const submitBtn = document.getElementById('wipeDbSubmitBtn');
+      const submitBtn = document.getElementById('wipeDbSubmitBtn') as HTMLButtonElement | null;
       const password = passInput ? passInput.value.trim() : '';
 
       if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
@@ -3680,11 +3667,11 @@ import {
         });
 
         if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
+          const errData = (await res.json().catch(() => ({}))) as any;
           throw new Error(errData.error || 'HTTP ' + res.status);
         }
 
-        const resData = await res.json().catch(() => ({}));
+        const resData = (await res.json().catch(() => ({}))) as any;
         closeModal('wipeDbModal');
         localStorage.removeItem('wf_sync_rev');
       localStorage.removeItem('wf_instance_id');
@@ -3707,7 +3694,7 @@ import {
         renderSidebarTags();
         filterArticles();
         showToast('✓ Cloudflare D1 database wiped successfully');
-      } catch (err) {
+      } catch (err: any) {
         if (errEl) {
           errEl.textContent = 'Failed to wipe database: ' + err.message;
           errEl.style.display = 'block';
@@ -3720,13 +3707,13 @@ import {
       }
     }
 
-    let cachedSiteCookies = [];
+    let cachedSiteCookies: any[] = [];
 
     async function loadSiteCookies() {
       try {
         const res = await authFetch('/api/site-cookies');
         if (res.ok) {
-          const data = await res.json();
+          const data = (await res.json()) as any;
           if (data && Array.isArray(data.sites)) {
             cachedSiteCookies = data.sites;
             renderSiteCookiesList();
@@ -3775,9 +3762,9 @@ import {
       }).join('');
     }
 
-    function openAddSiteCookieDialog(defaultDomain, defaultName) {
-      const domainInput = document.getElementById('siteCookieDomainInput');
-      const valInput = document.getElementById('siteCookieValueInput');
+    function openAddSiteCookieDialog(defaultDomain?: string, defaultName?: string) {
+      const domainInput = document.getElementById('siteCookieDomainInput') as HTMLInputElement | null;
+      const valInput = document.getElementById('siteCookieValueInput') as HTMLInputElement | null;
       if (domainInput) domainInput.value = defaultDomain || '';
       if (valInput) valInput.value = '';
       const titleEl = document.getElementById('siteCookieModalTitle');
@@ -3786,7 +3773,7 @@ import {
       const isNative = isCapacitorApp();
       const mobileWrap = document.getElementById('siteCookieLoginActionWrap');
       const webBanner = document.getElementById('siteCookieWebBanner');
-      const manualInput = document.getElementById('siteCookieValueInput');
+      const manualInput = document.getElementById('siteCookieValueInput') as HTMLInputElement | null;
 
       if (mobileWrap) mobileWrap.style.display = isNative ? 'block' : 'none';
       if (webBanner) webBanner.style.display = isNative ? 'none' : 'block';
@@ -3798,7 +3785,7 @@ import {
       }
     }
 
-    async function handlePresetSiteLogin(domain, name, loginUrl) {
+    async function handlePresetSiteLogin(domain: string, name: string, loginUrl: string) {
       if (isCapacitorApp() && typeof window.Capacitor !== 'undefined') {
         const plugins = window.Capacitor.Plugins;
         const nativePlugin = plugins?.WallaflareNative || plugins?.WallaflareNativePlugin;
@@ -3811,7 +3798,7 @@ import {
               await loadSiteCookies();
               return;
             }
-          } catch (err) {
+          } catch (err: any) {
             console.warn('Native site login cancelled or failed:', err);
           }
         }
@@ -3820,7 +3807,7 @@ import {
     }
 
     async function launchInAppSiteLogin() {
-      const domainInput = document.getElementById('siteCookieDomainInput');
+      const domainInput = document.getElementById('siteCookieDomainInput') as HTMLInputElement | null;
       const domain = (domainInput ? domainInput.value : '').trim();
       if (!domain) {
         showToast('Please enter a domain first', true);
@@ -3831,7 +3818,7 @@ import {
       await handlePresetSiteLogin(domain, domain, loginUrl);
     }
 
-    async function saveSiteCookieToServer(domain, siteName, cookieValue) {
+    async function saveSiteCookieToServer(domain: string, siteName: string, cookieValue: string) {
       try {
         const res = await authFetch('/api/site-cookies', {
           method: 'POST',
@@ -3847,10 +3834,10 @@ import {
       return false;
     }
 
-    async function handleSaveSiteCookieSubmit(e) {
+    async function handleSaveSiteCookieSubmit(e?: Event) {
       if (e) e.preventDefault();
-      const domainInput = document.getElementById('siteCookieDomainInput');
-      const valInput = document.getElementById('siteCookieValueInput');
+      const domainInput = document.getElementById('siteCookieDomainInput') as HTMLInputElement | null;
+      const valInput = document.getElementById('siteCookieValueInput') as HTMLInputElement | null;
       const domain = (domainInput ? domainInput.value : '').trim();
       const cookieValue = (valInput ? valInput.value : '').trim();
 
@@ -3866,7 +3853,7 @@ import {
       }
     }
 
-        async function handleToggleSiteCookie(domain, isEnabled) {
+        async function handleToggleSiteCookie(domain: string, isEnabled: boolean) {
       const site = cachedSiteCookies.find(s => s.domain === domain);
       if (site) site.is_enabled = isEnabled ? 1 : 0;
       renderSiteCookiesList();
@@ -3918,12 +3905,12 @@ import {
         }
 
         showToast('✓ All site logins and cookies cleared');
-      } catch (err) {
+      } catch (err: any) {
         showToast('Failed to clear cookies: ' + (err.message || 'Error'), true);
       }
     }
 
-    async function handleDeleteSiteCookie(domain) {
+    async function handleDeleteSiteCookie(domain: string) {
       const confirmed = await showConfirmDialog(
         'Remove Login Session',
         'Are you sure you want to remove the saved login session for ' + domain + '?\n\nThis will delete the stored cookies and revert to anonymous scraping for this domain.',
@@ -4175,7 +4162,7 @@ import {
       });
       document.addEventListener('resume', triggerRefresh);
       if (window.Capacitor?.App?.addListener) {
-        window.Capacitor.App.addListener('appStateChange', (state) => {
+        window.Capacitor.App.addListener('appStateChange', (state: any) => {
           if (state && state.isActive) {
             triggerRefresh();
           }
@@ -4218,7 +4205,7 @@ function initPaneFocusListeners() {
       // Switch focus between Articles List and Reader on mouse / pointer click
       document.addEventListener('pointerdown', (e) => {
         if (window.innerWidth < 1024) return;
-        const target = e.target;
+        const target = e.target as HTMLElement | null;
         if (!target) return;
 
         // 1. Click inside articles column (empty spaces, cards, search bar, header, scroll container) or sidebar
@@ -4251,15 +4238,16 @@ function initReaderHoverTopBar() {
     function initSelectionDeselectListener() {
       // 1. Deselect cards when clicking blank canvas
       document.addEventListener('click', (e) => {
+        const target = e.target as HTMLElement | null;
         if (selectedArticleIds.size > 0) {
-          if (!e.target.closest('.article-card, #batchActionHeader, #batchDropdownMenu, .tag-modal, .tag-modal-overlay, .confirm-modal-overlay, .modal-overlay, .sidebar-nav-item, #mobileNavDropdown, #cardMenuBackdrop')) {
+          if (!target?.closest('.article-card, #batchActionHeader, #batchDropdownMenu, .tag-modal, .tag-modal-overlay, .confirm-modal-overlay, .modal-overlay, .sidebar-nav-item, #mobileNavDropdown, #cardMenuBackdrop')) {
             clearArticleSelection();
           }
         }
 
         // 2. Close modal when clicking dark backdrop directly
-        if (e.target.classList && (e.target.classList.contains('modal-backdrop') || e.target.classList.contains('tag-modal-overlay'))) {
-          const id = e.target.id;
+        if (target?.classList && (target.classList.contains('modal-backdrop') || target.classList.contains('tag-modal-overlay'))) {
+          const id = target.id;
           if (id === 'annotationNoteModal') {
             closeAnnotationNoteModal();
           } else if (id) {
@@ -4269,38 +4257,39 @@ function initReaderHoverTopBar() {
       });
 
       // 3. Dismiss floating popovers, menus, and typography widget when tapping outside
-      const dismissPopovers = (e) => {
+      const dismissPopovers = (e: Event) => {
+        const target = e.target as HTMLElement | null;
         const highlightPopover = document.getElementById('highlightPopover');
         if (highlightPopover && highlightPopover.style.display !== 'none') {
-          if (!e.target.closest('#highlightPopover, mark.reader-hl')) {
+          if (!target?.closest('#highlightPopover, mark.reader-hl')) {
             closeHighlightPopover();
           }
         }
 
         const appearancePopover = document.getElementById('readerAppearancePopover');
         if (appearancePopover && appearancePopover.style.display !== 'none') {
-          if (!e.target.closest('#readerAppearancePopover, #readerAppearanceBtn')) {
+          if (!target?.closest('#readerAppearancePopover, #readerAppearanceBtn')) {
             closeReaderAppearancePopover();
           }
         }
 
         const readerMoreMenu = document.getElementById('readerMoreMenuDropdown');
         if (readerMoreMenu && readerMoreMenu.classList.contains('open')) {
-          if (!e.target.closest('#readerMoreMenuDropdown, #readerMoreMenuBtn')) {
+          if (!target?.closest('#readerMoreMenuDropdown, #readerMoreMenuBtn')) {
             closeReaderMoreMenu();
           }
         }
 
         const batchDropdown = document.getElementById('batchDropdownMenu');
         if (batchDropdown && batchDropdown.classList.contains('open')) {
-          if (!e.target.closest('#batchDropdownMenu, [onclick*="toggleBatchMenu"]')) {
+          if (!target?.closest('#batchDropdownMenu, [onclick*="toggleBatchMenu"]')) {
             closeBatchMenu();
           }
         }
 
         const patSortDropdown = document.getElementById('patSortDropdownMenu');
         if (patSortDropdown && patSortDropdown.classList.contains('open')) {
-          if (!e.target.closest('#patSortDropdownMenu, #patSortBtn')) {
+          if (!target?.closest('#patSortDropdownMenu, #patSortBtn')) {
             if (typeof (window as any).closePatSortMenu === 'function') {
               (window as any).closePatSortMenu();
             } else {
@@ -4313,7 +4302,7 @@ function initReaderHoverTopBar() {
 
       // 4. Right-click outside context menu closes it without opening native browser context menu
       document.addEventListener('contextmenu', (e) => {
-        const card = e.target.closest('.article-card');
+        const card = (e.target as HTMLElement | null)?.closest('.article-card');
         if (card) {
           // Handled per-card by oncontextmenu
           return;

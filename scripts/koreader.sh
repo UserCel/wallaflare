@@ -68,6 +68,21 @@ reset_data() {
     echo "✅ Test environment reset to clean state."
 }
 
+test_ota() {
+    if [ ! -f "$APP_DIR/AppRun" ]; then
+        setup
+    fi
+
+    echo "🧪 Staging isolated copy of wallaflare.koplugin at v0.0.1 for OTA update testing..."
+    rm -rf "$PLUGIN_DEST"
+    cp -r "$PLUGIN_SRC" "$PLUGIN_DEST"
+    sed -i -E 's/version = "[^"]+"/version = "0.0.1"/' "$PLUGIN_DEST/_meta.lua" "$PLUGIN_DEST/main.lua"
+
+    echo "🚀 Launching KOReader (plugin at v0.0.1; run 'npm run koreader:setup' afterward to restore live symlink)..."
+    export KO_HOME="$DATA_DIR"
+    exec "$APP_DIR/AppRun" "$@"
+}
+
 case "$1" in
     setup)
         setup
@@ -78,6 +93,10 @@ case "$1" in
         ;;
     reset)
         reset_data
+        ;;
+    test-ota)
+        shift
+        test_ota "$@"
         ;;
     *)
         if [ $# -eq 0 ]; then

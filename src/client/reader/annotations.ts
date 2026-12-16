@@ -495,7 +495,7 @@ export function adjustAnnotationSelection(ann: any, side: "start" | "end", actio
     try {
       const words = quote.split(/\s+/).filter(Boolean);
       if (words.length > 0) {
-        const regexParts = words.map(w => {
+        const regexParts = words.map((w: string) => {
           let esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
           esc = esc.replace(/["\u201C\u201D]/g, '["\u201C\u201D]');
           esc = esc.replace(/['\u2018\u2019]/g, "['\u2018\u2019]");

@@ -20,7 +20,7 @@ describe("PWA Web App Manifest & Service Worker Tests", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/manifest+json");
 
-    const manifest = await res.json();
+    const manifest = await res.json() as any;
     expect(manifest.name).toBe("Wallaflare");
     expect(manifest.short_name).toBe("Wallaflare");
     expect(manifest.display).toBe("standalone");
@@ -39,7 +39,7 @@ describe("PWA Web App Manifest & Service Worker Tests", () => {
       method: "GET"
     });
     expect(res.status).toBe(200);
-    const manifest = await res.json();
+    const manifest = await res.json() as any;
     expect(manifest.display).toBe("standalone");
   });
 

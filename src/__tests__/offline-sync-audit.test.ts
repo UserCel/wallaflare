@@ -26,7 +26,6 @@ import {
 
 const INTENTIONALLY_ONLINE_ONLY_MUTATION_FILES = new Set([
   'src/client/sync/api.ts',          // Low-level fetch wrapper
-  'src/client/sync/engine.ts',       // Delegates offline queuing to outbox.ts
   'src/client/modals/import.ts',     // Chunked library import (explicitly online bulk operation)
   'src/client/modals/settings.ts',   // Auth/admin/PAT/feed-token/WPM/DB-wipe settings
   'src/client/modals/tags.ts',       // Has enqueueMutation fallback on offline errors; rename/merge also hits server

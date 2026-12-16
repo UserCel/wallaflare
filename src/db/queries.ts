@@ -1,5 +1,5 @@
 let schemaEnsured = false;
-const CURRENT_SCHEMA_VERSION = 'v2';
+const CURRENT_SCHEMA_VERSION = 'v3';
 
 function chunkArray<T>(arr: T[], size = 80): T[][] {
   const chunks: T[][] = [];
@@ -55,7 +55,9 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
         updated_at TEXT NOT NULL,
         revision INTEGER DEFAULT 1,
         content_revision INTEGER DEFAULT 1,
-        bookmark TEXT
+        reading_progress REAL DEFAULT 0,
+        bookmark TEXT,
+        hashed_url TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS tags (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,7 +93,7 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
       `CREATE TABLE IF NOT EXISTS sync_state (
         id INTEGER PRIMARY KEY,
         revision INTEGER NOT NULL DEFAULT 1,
-        instance_id INTEGER NOT NULL DEFAULT 0,
+        instance_id INTEGER NOT NULL DEFAULT 1,
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`,
       `CREATE TABLE IF NOT EXISTS deleted_entries (
@@ -122,6 +124,7 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_api_tokens_hash ON api_tokens(token_hash)`,
       `CREATE INDEX IF NOT EXISTS idx_entries_url ON entries(url)`,
+      `CREATE INDEX IF NOT EXISTS idx_entries_hashed_url ON entries(hashed_url)`,
       `CREATE INDEX IF NOT EXISTS idx_entries_revision ON entries(revision)`,
       `CREATE INDEX IF NOT EXISTS idx_entries_domain ON entries(domain_name)`,
       `CREATE INDEX IF NOT EXISTS idx_annotations_entry ON annotations(entry_id)`,
@@ -146,7 +149,9 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
     try { await db.prepare('ALTER TABLE sync_state ADD COLUMN instance_id INTEGER NOT NULL DEFAULT 1').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN reading_progress REAL DEFAULT 0').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN revision INTEGER DEFAULT 1').run(); } catch {}
+    try { await db.prepare('ALTER TABLE entries ADD COLUMN content_revision INTEGER DEFAULT 1').run(); } catch {}
     try { await db.prepare('ALTER TABLE entries ADD COLUMN bookmark TEXT').run(); } catch {}
+    try { await db.prepare('ALTER TABLE entries ADD COLUMN hashed_url TEXT').run(); } catch {}
     try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN is_enabled INTEGER NOT NULL DEFAULT 1').run(); } catch {}
     try { await db.prepare('ALTER TABLE site_cookies ADD COLUMN revision INTEGER NOT NULL DEFAULT 1').run(); } catch {}
 
@@ -154,6 +159,7 @@ export async function ensureDatabaseSchema(db: D1Database): Promise<void> {
     rateLimitsTableEnsured = true;
     syncTablesEnsured = true;
     await backfillReadingTimesIfNeeded(db);
+    await backfillHashedUrlsIfNeeded(db);
     try {
       await setConfig(db, 'schema_version', CURRENT_SCHEMA_VERSION);
     } catch {}
@@ -315,7 +321,7 @@ export function entryRowToWallabag(
         user: 'wallaflare'
       }))
     : [];
-  const rawTags = (row as any)?.tags || tags || [];
+  const rawTags = (tags && tags.length > 0) ? tags : ((row as any)?.tags || []);
   const entryTags = Array.isArray(rawTags)
     ? rawTags.map((t: any) => ({
         id: Number(t.id || 0),
@@ -379,12 +385,15 @@ export interface GetEntriesFilter {
   page?: number;
   perPage?: number;
   order?: 'asc' | 'desc';
-  sort?: 'created' | 'updated' | 'archived';
+  sort?: 'created' | 'updated' | 'archived' | 'title' | 'shortest' | 'longest' | 'reading_time' | 'oldest' | 'newest' | 'updated_at';
   search?: string;
   domain_name?: string;
   since?: string | number;
+  since_rev?: number;
   tags?: string | string[];
   tag?: string;
+  includeAnnotations?: boolean;
+  includeTags?: boolean;
 }
 
 export async function getTags(db: D1Database): Promise<TagItem[]> {
@@ -479,9 +488,9 @@ export async function getEntryAnnotations(db: D1Database, entryId: number): Prom
 export async function createAnnotation(
   db: D1Database,
   entryId: number,
-  data: { quote: string; text?: string; color?: string; ranges?: any[]; target?: any; user_id?: string }
+  data: { quote: string; text?: string; color?: string; ranges?: any[]; target?: any; user_id?: string; revision?: number }
 ): Promise<AnnotationItem> {
-  const newRev = await bumpSyncRevision(db);
+  const newRev = data.revision !== undefined ? data.revision : await bumpSyncRevision(db);
   const now = new Date().toISOString();
   const rangesStr = JSON.stringify(data.ranges || []);
   const color = data.color || 'yellow';
@@ -517,7 +526,7 @@ export async function createAnnotation(
     text,
     color,
     ranges: data.ranges || [],
-    target: data.target,
+    target: targetStr ? targetObj : null,
     created_at: now,
     updated_at: now
   });
@@ -624,9 +633,9 @@ export async function getAllEntryTagsBatch(db: D1Database, entryIds: number[]): 
   return map;
 }
 
-export async function addTagsToEntry(db: D1Database, entryId: number, rawTags: string | string[]): Promise<TagItem[]> {
+export async function addTagsToEntry(db: D1Database, entryId: number, rawTags: string | string[] | TagItem[]): Promise<TagItem[]> {
   const tagsList = (Array.isArray(rawTags) ? rawTags : String(rawTags).split(','))
-    .map(t => t.trim())
+    .map(t => (typeof t === 'string' ? t : (t?.label || t?.slug || '')).trim())
     .filter(Boolean);
 
   if (tagsList.length === 0) {
@@ -895,14 +904,18 @@ export async function getEntries(
   const { results } = await db.prepare(selectQuery).bind(...params, limit, offset).all<EntryRow>();
   const entries = results || [];
 
-  // Batch populate tags & annotations in 1 single pass
+  // Batch populate tags & annotations in 1 single pass (when requested)
   if (entries.length > 0) {
     const entryIds = entries.map(e => e.id);
-    const tagsMap = await getAllEntryTagsBatch(db, entryIds);
-    const annotationsMap = await getAllEntryAnnotationsBatch(db, entryIds);
+    const shouldFetchTags = filter.includeTags !== false;
+    const shouldFetchAnns = filter.includeAnnotations !== false;
+    const [tagsMap, annotationsMap] = await Promise.all([
+      shouldFetchTags ? getAllEntryTagsBatch(db, entryIds) : Promise.resolve(new Map<number, TagItem[]>()),
+      shouldFetchAnns ? getAllEntryAnnotationsBatch(db, entryIds) : Promise.resolve(new Map<number, AnnotationItem[]>()),
+    ]);
     for (const entry of entries) {
-      (entry as any).tags = tagsMap.get(entry.id) || [];
-      (entry as any).annotations = annotationsMap.get(entry.id) || [];
+      if (shouldFetchTags) (entry as any).tags = tagsMap.get(entry.id) || [];
+      if (shouldFetchAnns) (entry as any).annotations = annotationsMap.get(entry.id) || [];
     }
   }
 
@@ -997,20 +1010,21 @@ export async function checkEntriesExistByHashes(
     result[h] = false;
   }
 
-  const hashSet = new Set(hashes.map(h => h.toLowerCase()));
-  const rows = await db.prepare('SELECT url FROM entries').all<{ url: string }>();
-  if (rows.results) {
-    for (const row of rows.results) {
-      if (row.url) {
-        const h = sha1Hex(row.url).toLowerCase();
-        if (hashSet.has(h)) {
-          for (const orig of hashes) {
-            if (orig.toLowerCase() === h) {
-              result[orig] = true;
-            }
-          }
-        }
-      }
+  const normalized = Array.from(new Set(hashes.map(h => h.toLowerCase())));
+  const matchedHashes = new Set<string>();
+  for (const chunk of chunkArray(normalized, 80)) {
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = await db
+      .prepare(`SELECT hashed_url FROM entries WHERE hashed_url IN (${placeholders})`)
+      .bind(...chunk)
+      .all<{ hashed_url: string | null }>();
+    for (const row of rows.results || []) {
+      if (row.hashed_url) matchedHashes.add(row.hashed_url.toLowerCase());
+    }
+  }
+  for (const orig of hashes) {
+    if (matchedHashes.has(orig.toLowerCase())) {
+      result[orig] = true;
     }
   }
   return result;
@@ -1024,34 +1038,51 @@ export async function checkEntriesExistByUrls(
   if (!urls || urls.length === 0) {
     return result;
   }
+  const urlHashes = new Map<string, string>();
   for (const u of urls) {
     result[u] = false;
+    urlHashes.set(u, sha1Hex(u).toLowerCase());
   }
 
-  const rows = await db.prepare('SELECT url FROM entries').all<{ url: string }>();
-  const dbUrlSet = new Set((rows.results || []).map(r => r.url));
+  const hashList = Array.from(new Set(urlHashes.values()));
+  const foundHashes = new Set<string>();
+  for (const chunk of chunkArray(hashList, 80)) {
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = await db
+      .prepare(`SELECT hashed_url FROM entries WHERE hashed_url IN (${placeholders})`)
+      .bind(...chunk)
+      .all<{ hashed_url: string | null }>();
+    for (const row of rows.results || []) {
+      if (row.hashed_url) foundHashes.add(row.hashed_url.toLowerCase());
+    }
+  }
   for (const u of urls) {
-    result[u] = dbUrlSet.has(u);
+    const h = urlHashes.get(u);
+    if (h && foundHashes.has(h)) {
+      result[u] = true;
+    }
   }
   return result;
 }
 
 export async function createEntry(
   db: D1Database,
-  entry: Partial<EntryRow> & { tags?: string | string[] }
+  entry: Omit<Partial<EntryRow>, 'tags'> & { tags?: string | string[] | TagItem[]; revision?: number }
 ): Promise<EntryRow> {
-  const newRev = await bumpSyncRevision(db);
+  const newRev = entry.revision !== undefined ? entry.revision : await bumpSyncRevision(db);
   const now = new Date().toISOString();
+  const hashedUrl = entry.url ? sha1Hex(entry.url).toLowerCase() : null;
   const query = `
     INSERT INTO entries (
-      url, title, content, preview_picture, domain_name, 
+      url, hashed_url, title, content, preview_picture, domain_name, 
       reading_time, language, is_archived, is_starred, 
       created_at, updated_at, author, published_at, revision
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `;
 
   const res = await db.prepare(query).bind(
     entry.url || null,
+    hashedUrl,
     entry.title || 'Untitled',
     entry.content || '',
     entry.preview_picture || null,
@@ -1107,7 +1138,7 @@ export async function createEntry(
 export async function updateEntry(
   db: D1Database,
   id: number,
-  updates: Partial<EntryRow> & { tags?: string | string[] }
+  updates: Omit<Partial<EntryRow>, 'tags'> & { tags?: string | string[] | TagItem[] }
 ): Promise<EntryRow | null> {
   const existing = await getEntryById(db, id);
   if (!existing) return null;
@@ -1136,6 +1167,8 @@ export async function updateEntry(
   if (updates.url !== undefined) {
     setClauses.push('url = ?');
     params.push(updates.url);
+    setClauses.push('hashed_url = ?');
+    params.push(updates.url ? sha1Hex(updates.url).toLowerCase() : null);
     isContentChanged = true;
   }
   if (isContentChanged) {
@@ -2046,7 +2079,7 @@ export async function hashPassword(
   const derived = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
-      salt: saltBytes,
+      salt: saltBytes as BufferSource,
       iterations,
       hash: 'SHA-256',
     },
@@ -2074,7 +2107,7 @@ export async function verifyPasswordHash(password: string, storedHashString: str
   const derived = await crypto.subtle.deriveBits(
     {
       name: 'PBKDF2',
-      salt: saltBytes,
+      salt: saltBytes as BufferSource,
       iterations,
       hash: 'SHA-256',
     },
@@ -2101,8 +2134,8 @@ export async function verifyMasterPassword(
       }
     } catch (e) {}
 
-    // No password in D1 yet: check env.AUTH_TOKEN or env.CLIENT_SECRET
-    const envSecret = env.AUTH_TOKEN || env.CLIENT_SECRET;
+    // No password in D1 yet: check env.AUTH_TOKEN
+    const envSecret = env.AUTH_TOKEN;
     if (envSecret) {
       if (timingSafeCompare(candidatePassword, envSecret)) {
         // Auto-seed into D1
@@ -2122,7 +2155,7 @@ export async function verifyMasterPassword(
   }
 
   // Fallback if no D1 binding
-  const envSecret = env.AUTH_TOKEN || env.CLIENT_SECRET;
+  const envSecret = env.AUTH_TOKEN;
   if (!envSecret) return { valid: true };
   return { valid: timingSafeCompare(candidatePassword, envSecret) };
 }
@@ -2133,8 +2166,8 @@ export async function setMasterPassword(db: D1Database, newPassword: string): Pr
 }
 
 export async function isMasterPasswordConfigured(db: D1Database | undefined, env: Env): Promise<boolean> {
-  // 1. Fast path: If AUTH_TOKEN or CLIENT_SECRET is set in environment, auth is guaranteed configured (0 D1 reads)
-  if (Boolean(env.AUTH_TOKEN || env.CLIENT_SECRET)) {
+  // 1. Fast path: If AUTH_TOKEN is set in environment, auth is guaranteed configured (0 D1 reads)
+  if (Boolean(env.AUTH_TOKEN)) {
     return true;
   }
   // 2. Otherwise check D1 config table
@@ -2268,45 +2301,102 @@ export const READING_TIME_ALGO_VERSION = '2';
  * One-shot migration that recalculates `reading_time` for existing entries when
  * upgrading to the hybrid word+character reading-time algorithm (`v2`).
  */
+export async function backfillHashedUrlsIfNeeded(db: D1Database): Promise<number> {
+  if (!db) return 0;
+  try {
+    const done = await getConfig(db, 'hashed_url_backfill_v1');
+    if (done === '1') return 0;
+
+    let updatedCount = 0;
+    const PAGE_SIZE = 100;
+    let lastId = 0;
+
+    while (true) {
+      const { results } = await db
+        .prepare('SELECT id, url FROM entries WHERE id > ? AND hashed_url IS NULL AND url IS NOT NULL ORDER BY id ASC LIMIT ?')
+        .bind(lastId, PAGE_SIZE)
+        .all<{ id: number; url: string | null }>();
+      const rows = results || [];
+      if (rows.length === 0) break;
+
+      lastId = rows[rows.length - 1].id;
+      const stmts: D1PreparedStatement[] = [];
+      for (const row of rows) {
+        if (row.url) {
+          stmts.push(
+            db.prepare('UPDATE entries SET hashed_url = ? WHERE id = ?').bind(sha1Hex(row.url).toLowerCase(), row.id)
+          );
+        }
+      }
+      if (stmts.length > 0) {
+        if (typeof (db as any).batch === 'function') {
+          await (db as any).batch(stmts);
+        } else {
+          for (const s of stmts) await s.run();
+        }
+        updatedCount += stmts.length;
+      }
+      if (rows.length < PAGE_SIZE) break;
+    }
+
+    await setConfig(db, 'hashed_url_backfill_v1', '1');
+    return updatedCount;
+  } catch (err) {
+    console.warn('Hashed URL backfill skipped/failed:', err);
+    return 0;
+  }
+}
+
 export async function backfillReadingTimesIfNeeded(db: D1Database): Promise<number> {
   if (!db) return 0;
   try {
     const currentVersion = await getConfig(db, 'reading_time_algo_version');
     if (currentVersion === READING_TIME_ALGO_VERSION) return 0;
 
-    const { results } = await db
-      .prepare('SELECT id, content, reading_time FROM entries')
-      .all<{ id: number; content: string; reading_time: number | null }>();
+    const PAGE_SIZE = 50;
+    let lastId = 0;
+    let totalUpdated = 0;
+    let nextRev: number | null = null;
+    const stmtSql = 'UPDATE entries SET reading_time = ?, revision = ? WHERE id = ?';
 
-    const updates: Array<{ id: number; readingTime: number }> = [];
-    for (const row of results || []) {
-      const plainText = (row.content || '').replace(/<[^>]+>/g, ' ');
-      const nextTime = calculateReadingTime(plainText);
-      if (nextTime !== (row.reading_time || 1)) {
-        updates.push({ id: row.id, readingTime: nextTime });
+    while (true) {
+      const { results } = await db
+        .prepare('SELECT id, content, reading_time FROM entries WHERE id > ? ORDER BY id ASC LIMIT ?')
+        .bind(lastId, PAGE_SIZE)
+        .all<{ id: number; content: string; reading_time: number | null }>();
+      const rows = results || [];
+      if (rows.length === 0) break;
+
+      lastId = rows[rows.length - 1].id;
+      const pageUpdates: Array<{ id: number; readingTime: number }> = [];
+      for (const row of rows) {
+        const plainText = (row.content || '').replace(/<[^>]+>/g, ' ');
+        const nextTime = calculateReadingTime(plainText);
+        if (nextTime !== (row.reading_time || 1)) {
+          pageUpdates.push({ id: row.id, readingTime: nextTime });
+        }
       }
-    }
 
-    if (updates.length > 0) {
-      const nextRev = await bumpSyncRevision(db);
-      const stmtSql = 'UPDATE entries SET reading_time = ?, revision = ? WHERE id = ?';
-      if (typeof (db as any).batch === 'function') {
-        const CHUNK = 100;
-        for (let i = 0; i < updates.length; i += CHUNK) {
-          const batchStmts = updates
-            .slice(i, i + CHUNK)
-            .map((u) => db.prepare(stmtSql).bind(u.readingTime, nextRev, u.id));
+      if (pageUpdates.length > 0) {
+        if (nextRev === null) {
+          nextRev = await bumpSyncRevision(db);
+        }
+        if (typeof (db as any).batch === 'function') {
+          const batchStmts = pageUpdates.map((u) => db.prepare(stmtSql).bind(u.readingTime, nextRev, u.id));
           await (db as any).batch(batchStmts);
+        } else {
+          for (const u of pageUpdates) {
+            await db.prepare(stmtSql).bind(u.readingTime, nextRev, u.id).run();
+          }
         }
-      } else {
-        for (const u of updates) {
-          await db.prepare(stmtSql).bind(u.readingTime, nextRev, u.id).run();
-        }
+        totalUpdated += pageUpdates.length;
       }
+
+      if (rows.length < PAGE_SIZE) break;
     }
 
     await setConfig(db, 'reading_time_algo_version', READING_TIME_ALGO_VERSION);
-    return updates.length;
+    return totalUpdated;
   } catch (err) {
     console.warn('Reading time backfill skipped/failed:', err);
     return 0;
