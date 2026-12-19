@@ -13,6 +13,7 @@ import {
   migratePendingAnnotationMutation
 } from "../sync/reconciliation";
 import { applyBookmarkMarkerToReader } from "./bookmark";
+import { hideAppScrollbarsWithin } from "../utils/scrollbars";
 
 export let activeSelectionRange: Range | null = null;
 export let activeSelectedQuote: string = "";
@@ -361,23 +362,30 @@ export function openHighlightPopover(ann: any, targetEl: HTMLElement): void {
   activePopoverAnnotation = ann;
   const popover = document.getElementById("highlightPopover");
   if (!popover) return;
+  const noteText = ann.text || "";
+  const quoteText = ann.quote || "";
   const noteEl = document.getElementById("popoverNoteText");
   if (noteEl) {
-    noteEl.textContent = ann.text || "";
-    noteEl.style.display = ann.text ? "block" : "none";
+    noteEl.textContent = noteText;
+    noteEl.style.display = noteText ? "block" : "none";
   }
   const quoteEl = document.getElementById("popoverQuoteText");
-  if (quoteEl) quoteEl.textContent = ann.quote ? ("“" + ann.quote + "”") : "";
+  if (quoteEl) quoteEl.textContent = quoteText ? ("“" + quoteText + "”") : "";
   const noteActionLabel = document.getElementById("popoverNoteActionLabel");
-  if (noteActionLabel) noteActionLabel.textContent = ann.text ? "Edit Note" : "Add Note";
+  if (noteActionLabel) noteActionLabel.textContent = noteText ? "Edit Note" : "Add Note";
 
+  const isLong = noteText.length > 120 || noteText.includes("\n") || quoteText.length > 160;
+  popover.style.width = isLong ? "min(380px, 90vw)" : "";
   popover.style.display = "block";
   positionHighlightPopover(popover, targetEl);
 }
 
 export function closeHighlightPopover(): void {
   const popover = document.getElementById("highlightPopover");
-  if (popover) popover.style.display = "none";
+  if (popover) {
+    hideAppScrollbarsWithin(popover);
+    popover.style.display = "none";
+  }
   activePopoverAnnotation = null;
 }
 
@@ -888,7 +896,10 @@ export function openAnnotationNoteModal(ann: any = null, pendingData: any = null
   const quote = targetAnn ? targetAnn.quote : (pendingData ? pendingData.quote : "");
   if (quoteInput) quoteInput.value = quote || "";
   if (preview) preview.textContent = quote || "";
-  if (input) input.value = targetAnn ? (targetAnn.text || "") : "";
+  if (input) {
+    input.value = targetAnn ? (targetAnn.text || "") : "";
+    input.style.height = "auto";
+  }
 
   document.querySelectorAll("#modalNoteColors .hl-color-btn").forEach(b => {
     const c = b.getAttribute("data-color");
@@ -897,6 +908,14 @@ export function openAnnotationNoteModal(ann: any = null, pendingData: any = null
   });
 
   openModal("annotationNoteModal");
+  if (input) {
+    const maxHeight = Math.min(Math.round((window.innerHeight || 768) * 0.45), 380);
+    const minHeight = 140;
+    const measured = input.scrollHeight || 0;
+    if (measured > 0) {
+      input.style.height = Math.min(Math.max(measured + 4, minHeight), maxHeight) + "px";
+    }
+  }
   setTimeout(() => {
     if (input) input.focus();
   }, 60);

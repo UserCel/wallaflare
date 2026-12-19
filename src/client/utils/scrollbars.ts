@@ -144,6 +144,17 @@ function shouldAttachScrollbar(el: Element, isDesktop: boolean): boolean {
   return MOBILE_SCROLLBAR_IDS.has(el.id);
 }
 
+let activeHideWithin: ((root: Element | null | undefined) => void) | null = null;
+
+/**
+ * Immediately hides any visible custom overlay scrollbars belonging to elements
+ * inside `root` (or all elements if `root` is omitted), without waiting for the
+ * inactivity fade timer. Call when dismissing modals or popovers.
+ */
+export function hideAppScrollbarsWithin(root: Element | null | undefined): void {
+  activeHideWithin?.(root);
+}
+
 /**
  * Initializes unified, cross-browser app-native overlay scrollbars on desktop,
  * and on mobile/touch environments for specific non-reader lists (e.g. #modalHighlightsList).
@@ -157,6 +168,29 @@ export function initAppScrollbars(hideDelayMs: number = SCROLL_HIDE_DELAY_MS): (
   const isDesktop = isDesktopPointerEnvironment();
 
   const entries = new Map<Element, ScrollbarEntry>();
+
+  const hideEntryImmediately = (el: Element, entry: ScrollbarEntry) => {
+    if (entry.hideTimer !== null) {
+      clearTimeout(entry.hideTimer);
+      entry.hideTimer = null;
+    }
+    entry.isTrackHovered = false;
+    entry.isDragging = false;
+    el.classList.remove(SCROLLING_CLASS);
+    entry.track.style.transition = "none";
+    entry.track.classList.remove("is-visible", "is-dragging");
+    void entry.track.offsetHeight;
+    entry.track.style.transition = "";
+  };
+
+  activeHideWithin = (root: Element | null | undefined) => {
+    if (!root) return;
+    entries.forEach((entry, el) => {
+      if (el === root || root.contains?.(el) || !el.isConnected) {
+        hideEntryImmediately(el, entry);
+      }
+    });
+  };
 
   const scheduleHide = (el: Element, entry: ScrollbarEntry) => {
     if (entry.hideTimer !== null) {
@@ -313,6 +347,7 @@ export function initAppScrollbars(hideDelayMs: number = SCROLL_HIDE_DELAY_MS): (
   window.addEventListener("resize", handleResize, { passive: true });
 
   return () => {
+    activeHideWithin = null;
     document.removeEventListener("scroll", handleScroll, { capture: true });
     document.removeEventListener("pointermove", handlePointerMove);
     window.removeEventListener("resize", handleResize);

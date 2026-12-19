@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { parseHTML } from "linkedom";
-import { initAppScrollbars, isDesktopPointerEnvironment } from "../client/utils/scrollbars";
+import { initAppScrollbars, isDesktopPointerEnvironment, hideAppScrollbarsWithin } from "../client/utils/scrollbars";
 import { clientDashboardCss } from "../views/dashboard-bundle";
 
 function mockScrollableMetrics(el: any, opts: { scrollHeight: number; clientHeight: number; rect: { top: number; bottom: number; left: number; right: number; width: number; height: number } }) {
@@ -250,5 +250,53 @@ describe("Desktop App-Native Overlay Scrollbars", () => {
         }
       }
     }
+  });
+
+  it("immediately hides overlay scrollbars inside a dismissed modal/popover without affecting others", () => {
+    const { document: doc, window: win } = parseHTML(`
+      <!DOCTYPE html>
+      <html><body>
+        <div id="readerScrollContainer" style="overflow-y: auto;"></div>
+        <div id="highlightPopover" class="highlight-popover">
+          <div id="popoverNoteText" style="overflow-y: auto;"></div>
+        </div>
+      </body></html>
+    `);
+    (globalThis as any).document = doc;
+    (globalThis as any).window = win;
+    (win as any).location = { protocol: "https:", hostname: "wallaflare.example.com" };
+    (win as any).matchMedia = vi.fn().mockReturnValue({ matches: true });
+
+    const reader = doc.getElementById("readerScrollContainer");
+    const popover = doc.getElementById("highlightPopover");
+    const note = doc.getElementById("popoverNoteText");
+    mockScrollableMetrics(reader, {
+      scrollHeight: 1200,
+      clientHeight: 400,
+      rect: { top: 0, bottom: 400, left: 0, right: 600, width: 600, height: 400 },
+    });
+    mockScrollableMetrics(note, {
+      scrollHeight: 500,
+      clientHeight: 120,
+      rect: { top: 60, bottom: 180, left: 60, right: 360, width: 300, height: 120 },
+    });
+
+    const addListenerSpy = vi.spyOn(doc, "addEventListener");
+    cleanup = initAppScrollbars(900);
+    const scrollHandler = addListenerSpy.mock.calls.find(([type]) => type === "scroll")?.[1] as (e: Event) => void;
+
+    scrollHandler({ target: reader } as unknown as Event);
+    scrollHandler({ target: note } as unknown as Event);
+
+    const tracks = Array.from(doc.querySelectorAll(".app-scrollbar-track")) as HTMLElement[];
+    expect(tracks.length).toBe(2);
+    expect(tracks[0].classList.contains("is-visible")).toBe(true);
+    expect(tracks[1].classList.contains("is-visible")).toBe(true);
+
+    hideAppScrollbarsWithin(popover);
+
+    expect(tracks[0].classList.contains("is-visible")).toBe(true);
+    expect(tracks[1].classList.contains("is-visible")).toBe(false);
+    expect(tracks[1].classList.contains("is-dragging")).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { state } from "../state";
 import { pushOverlayHistory, popOverlayHistory } from "../utils/overlay-history";
+import { hideAppScrollbarsWithin } from "../utils/scrollbars";
 
 export function openModal(id: string): void {
   if (typeof window !== "undefined") {
@@ -39,6 +40,7 @@ export function openModal(id: string): void {
 export function closeModal(id: string): void {
   const modalEl = document.getElementById(id);
   if (modalEl) {
+    hideAppScrollbarsWithin(modalEl);
     modalEl.classList.remove("open");
     modalEl.style.display = "";
   }

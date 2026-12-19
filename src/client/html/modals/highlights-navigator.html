@@ -51,7 +51,7 @@
 
   <!-- Modal: Annotation Note Editor -->
   <div class="modal-backdrop" id="annotationNoteModal" style="z-index: 10002 !important;">
-    <div class="modal" style="max-width: 480px; text-align: left;">
+    <div class="modal" style="max-width: 560px; text-align: left;">
       <div class="modal-header">
         <h3 class="modal-title">Highlight Note</h3>
         <button class="close-btn" onclick="closeAnnotationNoteModal()">&times;</button>
@@ -73,7 +73,7 @@
               </div>
             </div>
           </div>
-          <div id="annotationNoteQuotePreview" style="padding: 0.5rem 0.65rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.82rem; font-style: italic; color: var(--text-secondary); max-height: 90px; overflow-y: auto; line-height: 1.45; word-break: break-word;"></div>
+          <div id="annotationNoteQuotePreview" style="padding: 0.5rem 0.65rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.82rem; font-style: italic; color: var(--text-secondary); max-height: 120px; overflow-y: auto; line-height: 1.45; white-space: pre-wrap; word-break: break-word;"></div>
           <input type="hidden" id="annotationNoteQuoteInput" value="">
         </div>
         <div style="margin-bottom: 0.85rem;">
@@ -87,7 +87,7 @@
         </div>
         <div class="form-group" style="margin-bottom: 1rem;">
           <label for="annotationNoteInput" style="font-weight: 500; font-size: 0.85rem; margin-bottom: 0.35rem; display: block;">Personal Note / Comment</label>
-          <textarea id="annotationNoteInput" class="form-input" rows="4" placeholder="Add your thoughts or notes on this highlight..." style="width: 100%; box-sizing: border-box; resize: vertical;"></textarea>
+          <textarea id="annotationNoteInput" class="form-input" rows="6" placeholder="Add your thoughts or notes on this highlight..." style="width: 100%; min-height: 140px; max-height: 55vh; line-height: 1.5; box-sizing: border-box; resize: vertical;"></textarea>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center;">
           <button type="button" class="btn btn-outline" id="copyCurrentAnnotationNoteBtn" onclick="copyCurrentAnnotationNoteModal(this)" style="font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.35rem;" title="Copy quote and note">

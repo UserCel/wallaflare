@@ -150,7 +150,7 @@ export function renderModalHighlightsList(): void {
           '<button type="button" class="btn-icon" style="padding: 2px 5px; font-size: 0.75rem; color: var(--danger);" onclick="event.stopPropagation(); deleteModalAnnotation(' + ann.id + ', ' + activeModalHighlightsArticleId + ')" title="Delete Highlight">🗑️</button>' +
         '</div>' +
       '</div>' +
-      (ann.text ? '<div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 0.2rem; cursor: pointer;" onclick="scrollToAnnotation(' + ann.id + ', ' + activeModalHighlightsArticleId + ')">💬 ' + escapeHtml(ann.text) + '</div>' : '') +
+      (ann.text ? '<div style="font-size: 0.82rem; color: var(--text-secondary); margin-top: 0.2rem; white-space: pre-wrap; word-break: break-word; cursor: pointer;" onclick="scrollToAnnotation(' + ann.id + ', ' + activeModalHighlightsArticleId + ')">💬 ' + escapeHtml(ann.text) + '</div>' : '') +
     '</div>';
   }).join('');
 }
