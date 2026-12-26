@@ -208,6 +208,7 @@ import {
   toggleSidebarTagsCollapse,
   filterByTag,
   setFilter,
+  getStoredLastFilter,
   updateCounts,
   getSelectedTagFilter,
   setSelectedTagFilter,
@@ -261,7 +262,7 @@ import {
 
     // Appearance state
     let readerFont = localStorage.getItem('wf_reader_font') || 'serif';
-    let readerFontSize = parseInt(localStorage.getItem('wf_reader_font_size') || '18', 10);
+    let readerFontSize = parseInt(localStorage.getItem('wf_reader_font_size') || '16', 10);
     let readerLineHeight = localStorage.getItem('wf_reader_line_height') || '1.68';
     let readerContentWidth = localStorage.getItem('wf_reader_content_width') || '880px';
     let readerTextAlignment = localStorage.getItem('wf_reader_alignment') || 'start';
@@ -1367,6 +1368,8 @@ import {
       handleRouteState();
     });
 
+    let deriveFilterFromArticleId: number | null = null;
+
     function handleRouteState() {
       const path = window.location.pathname;
       let readId = null;
@@ -1376,9 +1379,19 @@ import {
         readId = parseInt(path.slice(6), 10);
       }
       if (readId && !isNaN(readId)) {
+        const savedFilter = getStoredLastFilter();
+        if (savedFilter) {
+          deriveFilterFromArticleId = null;
+          setFilter(savedFilter, false);
+        } else {
+          deriveFilterFromArticleId = readId;
+          setFilter('unread', false, false);
+        }
         openReader(readId, false);
         return;
       }
+
+      deriveFilterFromArticleId = null;
 
       if (path === '/starred') {
         setFilter('starred', false);
@@ -2441,6 +2454,12 @@ import {
       }
 
       if (!item) return;
+
+      if (deriveFilterFromArticleId === id) {
+        deriveFilterFromArticleId = null;
+        const derivedFilter = item.is_archived ? 'archive' : 'unread';
+        setFilter(derivedFilter, false, true);
+      }
 
       activeArticleId = id;
       if (window.innerWidth < 1024) {

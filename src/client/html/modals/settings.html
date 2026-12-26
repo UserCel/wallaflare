@@ -164,7 +164,7 @@
                 <p style="font-size: 0.8rem; color: var(--text-muted); margin: 0 0 0.55rem 0;">Isolated read-only token for e-ink readers (KOReader, Crosspoint, Xteink) and RSS apps. Protects your master password from URL exposure.</p>
                 <div style="background: var(--bg-primary); padding: 0.85rem 1rem; border-radius: var(--radius-md); border: 1px solid var(--border-color); display: flex; flex-direction: column; gap: 0.5rem;">
                   <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">Active Feed Token</label>
+                    <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">Active feed token</label>
                     <div style="display: flex; gap: 0.35rem;">
                       <button type="button" class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="handleCustomizeFeedToken()">Edit Token</button>
                       <button type="button" class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="handleRegenerateFeedToken()">Regenerate</button>
@@ -186,14 +186,14 @@
                 <div class="settings-collapsible-body">
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">OPDS Catalog URL</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">OPDS catalog URL</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copySyncValue('syncOpdsUrl', this)">Copy</button>
                     </div>
                     <div class="code-box" id="syncOpdsUrl" style="word-break: break-all; font-size: 0.82rem; padding: 0.45rem 0.75rem;"></div>
                   </div>
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">Authenticated Feed URL (Crosspoint / Direct)</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">Authenticated feed URL (Crosspoint / Direct)</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copySyncOpdsAuthUrl(this)">Copy URL</button>
                     </div>
                     <div class="code-box" id="syncOpdsAuthUrl" style="word-break: break-all; font-size: 0.82rem; padding: 0.45rem 0.75rem; color: var(--text-muted);"></div>
@@ -215,21 +215,21 @@
                 <div class="settings-collapsible-body">
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">Unread Articles Feed</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">Unread articles feed</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copySyncValue('syncRssUnreadUrl', this)">Copy URL</button>
                     </div>
                     <div class="code-box" id="syncRssUnreadUrl" style="word-break: break-all; font-size: 0.82rem; padding: 0.45rem 0.75rem; color: var(--text-muted);"></div>
                   </div>
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">Starred Articles Feed</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">Starred articles feed</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copySyncValue('syncRssStarredUrl', this)">Copy URL</button>
                     </div>
                     <div class="code-box" id="syncRssStarredUrl" style="word-break: break-all; font-size: 0.82rem; padding: 0.45rem 0.75rem; color: var(--text-muted);"></div>
                   </div>
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">Archive Feed</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">Archive feed</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copySyncValue('syncRssArchiveUrl', this)">Copy URL</button>
                     </div>
                     <div class="code-box" id="syncRssArchiveUrl" style="word-break: break-all; font-size: 0.82rem; padding: 0.45rem 0.75rem; color: var(--text-muted);"></div>
@@ -249,7 +249,7 @@
                 <div class="settings-collapsible-body">
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">1. Server URL</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">1. Server URL</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copySyncValue('syncServerUrl', this)">Copy</button>
                     </div>
                     <div class="code-box" id="syncServerUrl" style="word-break: break-all; font-size: 0.82rem; padding: 0.45rem 0.75rem;"></div>
@@ -258,14 +258,14 @@
                   <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem;">
                     <div>
                       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                        <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">2. Client ID</label>
+                        <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">2. Client ID</label>
                         <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copyDirectText('wallaflare', this)">Copy</button>
                       </div>
                       <div class="code-box" style="font-size: 0.82rem; padding: 0.45rem 0.75rem;">wallaflare</div>
                     </div>
                     <div>
                       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                        <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">4. Username</label>
+                        <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">4. Username</label>
                         <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copyDirectText('wallaflare', this)">Copy</button>
                       </div>
                       <div class="code-box" style="font-size: 0.82rem; padding: 0.45rem 0.75rem;">wallaflare</div>
@@ -274,14 +274,14 @@
 
                   <div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-                      <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase;">3. Client Secret</label>
+                      <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm);">3. Client secret</label>
                       <button class="btn btn-outline" style="padding: 2px 8px; font-size: 0.72rem;" onclick="copyDirectText('wallaflare', this)">Copy</button>
                     </div>
                     <div class="code-box" id="syncClientSecretDisplay" style="font-size: 0.82rem; padding: 0.45rem 0.75rem;">wallaflare</div>
                   </div>
 
                   <div>
-                    <label style="font-weight: 600; color: var(--text-secondary); font-size: 0.78rem; text-transform: uppercase; margin-bottom: 0.25rem; display: block;">5. Password</label>
+                    <label style="font-weight: 600; color: var(--text-secondary); font-size: var(--text-sm); margin-bottom: 0.25rem; display: block;">5. Password</label>
                     <div class="code-box" style="color: var(--text-muted); font-size: 0.82rem; padding: 0.45rem 0.75rem;">Your Master Password</div>
                   </div>
                 </div>

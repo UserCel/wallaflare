@@ -79,7 +79,7 @@ export function generateAppearancePopoverHtml(): string {
     '<div>' +
       '<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">' +
         '<label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Font Size</label>' +
-        '<span id="fontSizeDisplay" style="font-size: 0.8rem; font-weight: 700; color: var(--accent);">18px</span>' +
+        '<span id="fontSizeDisplay" style="font-size: 0.8rem; font-weight: 700; color: var(--accent);">16px</span>' +
       '</div>' +
       '<div style="display: flex; align-items: center; gap: 0.5rem;">' +
         '<button type="button" class="btn btn-secondary" style="padding: 0.25rem 0.55rem; font-weight: bold;" onclick="adjustReaderFontSize(-1)">A-</button>' +

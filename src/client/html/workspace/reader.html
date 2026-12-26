@@ -55,7 +55,7 @@
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                 <span id="readerHighlightsBadgeMobile" style="position: absolute; top: -2px; right: -2px; background: var(--accent); color: #fff; font-size: 0.65rem; font-weight: 700; border-radius: 10px; min-width: 16px; height: 16px; display: none; align-items: center; justify-content: center; padding: 0 3px;">0</span>
               </button>
-              <button class="btn-icon" id="readerBookmarkBtn" onclick="jumpToActiveBookmark()" title="No bookmark set — select text to bookmark" aria-label="Bookmark">
+              <button class="btn-icon" id="readerBookmarkBtn" onclick="jumpToActiveBookmark()" title="No bookmark set. Select text to bookmark" aria-label="Bookmark">
                 <svg width="17" height="17" id="readerBookmarkIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
               </button>
               <button class="btn-icon" id="readerStarBtn" onclick="toggleActiveStar()" title="Toggle Star (s)" aria-label="Toggle Star">
@@ -139,19 +139,19 @@
           </div>
 
           <div>
-            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.35rem;">Font Family</label>
-            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem;" id="popoverFontFamilyBtns">
-              <button class="btn btn-outline opt-font-btn" data-font="sans" onclick="setReaderFontFamily('sans')">Sans</button>
-              <button class="btn btn-outline opt-font-btn" data-font="serif" onclick="setReaderFontFamily('serif')">Serif</button>
-              <button class="btn btn-outline opt-font-btn" data-font="mono" onclick="setReaderFontFamily('mono')">Mono</button>
-              <button class="btn btn-outline opt-font-btn" data-font="dyslexic" onclick="setReaderFontFamily('dyslexic')">Dyslexic</button>
+            <label class="popover-field-label">Font family</label>
+            <div class="segmented-control" style="--seg-cols: 4;" id="popoverFontFamilyBtns">
+              <button class="opt-font-btn" data-font="sans" onclick="setReaderFontFamily('sans')">Sans</button>
+              <button class="opt-font-btn" data-font="serif" onclick="setReaderFontFamily('serif')">Serif</button>
+              <button class="opt-font-btn" data-font="mono" onclick="setReaderFontFamily('mono')">Mono</button>
+              <button class="opt-font-btn" data-font="dyslexic" onclick="setReaderFontFamily('dyslexic')">Dyslexic</button>
             </div>
           </div>
 
           <div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-              <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Font Size</label>
-              <span id="fontSizeDisplay" style="font-size: 0.8rem; font-weight: 700; color: var(--accent);">18px</span>
+              <label class="popover-field-label" style="margin-bottom: 0;">Font size</label>
+              <span id="fontSizeDisplay" style="font-size: var(--text-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--accent);">16px</span>
             </div>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
               <button class="btn btn-secondary" style="padding: 0.25rem 0.55rem; font-weight: bold;" onclick="adjustReaderFontSize(-1)">A-</button>
@@ -161,38 +161,38 @@
           </div>
 
           <div>
-            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.35rem;">Line Spacing</label>
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem;" id="popoverLineHeightBtns">
-              <button class="btn btn-outline opt-lh-btn" data-lh="1.4" onclick="setReaderLineHeight('1.4')">Compact</button>
-              <button class="btn btn-outline opt-lh-btn" data-lh="1.68" onclick="setReaderLineHeight('1.68')">Normal</button>
-              <button class="btn btn-outline opt-lh-btn" data-lh="1.9" onclick="setReaderLineHeight('1.9')">Relaxed</button>
+            <label class="popover-field-label">Line spacing</label>
+            <div class="segmented-control" style="--seg-cols: 3;" id="popoverLineHeightBtns">
+              <button class="opt-lh-btn" data-lh="1.4" onclick="setReaderLineHeight('1.4')">Compact</button>
+              <button class="opt-lh-btn" data-lh="1.68" onclick="setReaderLineHeight('1.68')">Normal</button>
+              <button class="opt-lh-btn" data-lh="1.9" onclick="setReaderLineHeight('1.9')">Relaxed</button>
             </div>
           </div>
 
           <div>
-            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.35rem;">Content Width</label>
-            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem;" id="popoverContentWidthBtns">
-              <button class="btn btn-outline opt-width-btn" data-width="620px" onclick="setReaderContentWidth('620px')">Narrow</button>
-              <button class="btn btn-outline opt-width-btn" data-width="740px" onclick="setReaderContentWidth('740px')">Medium</button>
-              <button class="btn btn-outline opt-width-btn" data-width="880px" onclick="setReaderContentWidth('880px')">Wide</button>
-              <button class="btn btn-outline opt-width-btn" data-width="1060px" onclick="setReaderContentWidth('1060px')">Wider</button>
+            <label class="popover-field-label">Content width</label>
+            <div class="segmented-control" style="--seg-cols: 4;" id="popoverContentWidthBtns">
+              <button class="opt-width-btn" data-width="620px" onclick="setReaderContentWidth('620px')">Narrow</button>
+              <button class="opt-width-btn" data-width="740px" onclick="setReaderContentWidth('740px')">Medium</button>
+              <button class="opt-width-btn" data-width="880px" onclick="setReaderContentWidth('880px')">Wide</button>
+              <button class="opt-width-btn" data-width="1060px" onclick="setReaderContentWidth('1060px')">Wider</button>
             </div>
           </div>
           <div>
-            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.35rem;">Text Alignment</label>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem;" id="popoverAlignmentBtns">
-              <button class="btn btn-outline opt-align-btn" data-align="start" onclick="setReaderTextAlignment('start')">Align Start</button>
-              <button class="btn btn-outline opt-align-btn" data-align="justify" onclick="setReaderTextAlignment('justify')">Justify</button>
+            <label class="popover-field-label">Text alignment</label>
+            <div class="segmented-control" style="--seg-cols: 2;" id="popoverAlignmentBtns">
+              <button class="opt-align-btn" data-align="start" onclick="setReaderTextAlignment('start')">Align Start</button>
+              <button class="opt-align-btn" data-align="justify" onclick="setReaderTextAlignment('justify')">Justify</button>
             </div>
           </div>
 
           <div>
-            <label style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; display: block; margin-bottom: 0.35rem;">Theme</label>
-            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.45rem;" id="popoverThemeBtns">
-              <button class="btn btn-outline opt-theme-btn" data-theme="light" onclick="setTheme('light')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#ffffff;border:1px solid #94a3b8;flex-shrink:0;"></span><span>Light</span></button>
-              <button class="btn btn-outline opt-theme-btn" data-theme="sepia" onclick="setTheme('sepia')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#f4ecd8;border:1px solid #b45309;flex-shrink:0;"></span><span>Sepia</span></button>
-              <button class="btn btn-outline opt-theme-btn" data-theme="dark" onclick="setTheme('dark')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#0f172a;border:1px solid #475569;flex-shrink:0;"></span><span>Dark</span></button>
-              <button class="btn btn-outline opt-theme-btn" data-theme="oled" onclick="setTheme('oled')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#000000;border:1px solid #334155;flex-shrink:0;"></span><span>OLED</span></button>
+            <label class="popover-field-label">Theme</label>
+            <div class="segmented-control" style="--seg-cols: 2;" id="popoverThemeBtns">
+              <button class="opt-theme-btn" data-theme="light" onclick="setTheme('light')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#ffffff;border:1px solid #94a3b8;flex-shrink:0;"></span><span>Light</span></button>
+              <button class="opt-theme-btn" data-theme="sepia" onclick="setTheme('sepia')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#f4ecd8;border:1px solid #b45309;flex-shrink:0;"></span><span>Sepia</span></button>
+              <button class="opt-theme-btn" data-theme="dark" onclick="setTheme('dark')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#0f172a;border:1px solid #475569;flex-shrink:0;"></span><span>Dark</span></button>
+              <button class="opt-theme-btn" data-theme="oled" onclick="setTheme('oled')" style="justify-content: flex-start; gap: 0.45rem; padding: 0.45rem 0.6rem;"><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#000000;border:1px solid #334155;flex-shrink:0;"></span><span>OLED</span></button>
             </div>
           </div>
         </div>

@@ -57,10 +57,10 @@ export function setStoredReaderFont(font: ReaderFontType): void {
 export function getStoredReaderFontSize(): number {
   try {
     if (hasStorage()) {
-      return parseInt(localStorage.getItem(PREF_KEYS.FONT_SIZE) || "18", 10);
+      return parseInt(localStorage.getItem(PREF_KEYS.FONT_SIZE) || "16", 10);
     }
   } catch (e) {}
-  return 18;
+  return 16;
 }
 
 export function setStoredReaderFontSize(size: number): void {

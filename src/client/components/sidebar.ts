@@ -198,9 +198,34 @@ export function filterByTag(slug: string | null): void {
   }
 }
 
-export function setFilter(filter: string, updateHistory: boolean = true): void {
+const LAST_FILTER_STORAGE_KEY = "wf_last_filter";
+const VALID_FILTERS = new Set(["unread", "starred", "archive", "all"]);
+
+export function getStoredLastFilter(): string | null {
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      const stored = sessionStorage.getItem(LAST_FILTER_STORAGE_KEY);
+      if (stored && VALID_FILTERS.has(stored)) return stored;
+    }
+  } catch (e) {}
+  return null;
+}
+
+export function setStoredLastFilter(filter: string): void {
+  if (!VALID_FILTERS.has(filter)) return;
+  try {
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(LAST_FILTER_STORAGE_KEY, filter);
+    }
+  } catch (e) {}
+}
+
+export function setFilter(filter: string, updateHistory: boolean = true, persist: boolean = true): void {
   if (typeof window !== "undefined") {
     (window as any).currentFilter = filter;
+  }
+  if (persist) {
+    setStoredLastFilter(filter);
   }
   document.querySelectorAll(".sidebar-nav-item").forEach(b => b.classList.remove("active"));
   const activeBtn = document.getElementById("tab" + filter.charAt(0).toUpperCase() + filter.slice(1));

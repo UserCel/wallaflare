@@ -1,7 +1,7 @@
 import { isCapacitorApp } from "../sync/api";
 
 export let readerFont: string = "serif";
-export let readerFontSize: number = 18;
+export let readerFontSize: number = 16;
 export let readerLineHeight: string = "1.75";
 export let readerContentWidth: string = "740px";
 export let readerTextAlignment: string = "left";
@@ -9,7 +9,7 @@ export let activeTheme: string = "dark";
 
 export function initTypographyControls(): void {
   readerFont = localStorage.getItem("wf_reader_font") || "serif";
-  readerFontSize = parseInt(localStorage.getItem("wf_reader_font_size") || "18", 10);
+  readerFontSize = parseInt(localStorage.getItem("wf_reader_font_size") || "16", 10);
   readerLineHeight = localStorage.getItem("wf_reader_line_height") || "1.75";
   readerContentWidth = localStorage.getItem("wf_reader_content_width") || "740px";
   readerTextAlignment = localStorage.getItem("wf_reader_alignment") || "left";
