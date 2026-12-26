@@ -4,7 +4,8 @@ import { copyDirectText } from "../utils/clipboard";
 import {
   updateHighlightsBadge,
   renderModalHighlightsList,
-  formatAnnotationReadable
+  formatAnnotationReadable,
+  deleteAnnotationWithUndo
 } from "../modals/highlights";
 import {
   registerPendingAnnotationMutation,
@@ -680,51 +681,16 @@ export async function changePopoverHighlightColor(color: string): Promise<void> 
 export async function deletePopoverHighlight(): Promise<void> {
   const w = typeof window !== "undefined" ? (window as any) : {};
   const activeArticleId = w.activeArticleId;
-  const allEntries = w.allEntries || [];
   if (!activePopoverAnnotation || !activeArticleId) return;
   const targetAnn = activePopoverAnnotation;
   const annId = targetAnn.id;
-  const item = allEntries.find((e: any) => e.id === activeArticleId);
 
-  if (item && item.annotations) {
-    item.annotations = item.annotations.filter((a: any) => a !== targetAnn && String(a.id) !== String(annId));
-    applyAnnotationsToReader(item);
-    if (typeof w.syncLocalEntriesCache === "function") {
-      w.syncLocalEntriesCache(allEntries, w.cachedGlobalTags, w.serverLibraryCounts);
-    }
-    if (typeof w.filterArticles === "function") {
-      w.filterArticles(false);
-    }
-  }
-  closeHighlightPopover();
-  showToast("Highlight deleted");
-
-  let realId = annId;
-  if (targetAnn._createPromise) {
-    try {
-      const saved = await targetAnn._createPromise;
-      if (saved && saved.id) realId = saved.id;
-    } catch (e) {}
-  }
-
-  if (realId && String(realId).startsWith("tmp_")) {
-    if (typeof w.enqueueMutation === "function") {
-      w.enqueueMutation("delete_annotation", { id: realId });
-    }
-    return;
-  }
-
-  if (realId && !String(realId).startsWith("tmp_") && Number(realId) < 1000000000000) {
-    try {
-      const authFetch = w.authFetch || fetch;
-      const res = await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
-      if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
-    } catch (e) {
-      if (typeof w.enqueueMutation === "function") {
-        w.enqueueMutation("delete_annotation", { id: realId });
-      }
-    }
-  }
+  await deleteAnnotationWithUndo(activeArticleId, annId, {
+    targetAnn,
+    beforeRemove: closeHighlightPopover,
+    afterRemove: renderModalHighlightsList,
+    afterRestore: renderModalHighlightsList,
+  });
 }
 
 function reconcileCreatedAnnotation(tempId: string, newAnn: any, saved: any, entryId: number): void {

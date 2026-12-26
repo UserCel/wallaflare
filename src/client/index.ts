@@ -3160,6 +3160,13 @@ import {
     async function batchRefetchContent() {
       const ids = Array.from(selectedArticleIds);
       if (ids.length === 0) return;
+      const ok = await showConfirmDialog(
+        'Re-fetch Articles',
+        'Re-fetch content from original source URLs for ' + ids.length + ' article' + (ids.length === 1 ? '' : 's') + '?',
+        'Re-fetch',
+        false
+      );
+      if (!ok) return;
       showToast('Re-fetching ' + ids.length + ' articles...');
       let succeeded = 0;
       let failed = 0;
@@ -4248,7 +4255,9 @@ function initReaderHoverTopBar() {
         // 2. Close modal when clicking dark backdrop directly
         if (target?.classList && (target.classList.contains('modal-backdrop') || target.classList.contains('tag-modal-overlay'))) {
           const id = target.id;
-          if (id === 'annotationNoteModal') {
+          if (id === 'confirmModal') {
+            handleConfirmModalCancel();
+          } else if (id === 'annotationNoteModal') {
             closeAnnotationNoteModal();
           } else if (id) {
             closeModal(id);

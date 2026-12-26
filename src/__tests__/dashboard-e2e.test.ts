@@ -926,6 +926,100 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
     expect(testResult.settingsStillOpenAfterMobileBack).toBe(true);
     expect(testResult.settingsClosedFinal).toBe(true);
   });
+
+  it("verifies confirmModal renders above readerHighlightsModal and Escape/backdrop dismiss only confirmModal first", async () => {
+    const testResult = await page.evaluate(async () => {
+      const w = window as any;
+      let entry = (w.allEntries || []).find((e: any) => e.id === 101);
+      if (!entry) {
+        entry = {
+          id: 101,
+          title: "Confirm Modal Test Article",
+          url: "https://example.com/confirm-test",
+          content: "<p>Sample content for testing confirm modal.</p>",
+          is_archived: 0,
+          is_starred: 0,
+          annotations: [],
+          tags: [],
+        };
+        w.allEntries = [entry, ...(w.allEntries || [])];
+      }
+      w.activeArticleId = entry.id;
+      const originalAnns = entry.annotations ? [...entry.annotations] : [];
+      entry.annotations = [
+        { id: 9901, quote: "Quote with note", text: "Keep this note", color: "yellow", ranges: [] }
+      ];
+
+      w.openModal("readerHighlightsModal");
+      const highlightsModal = document.getElementById("readerHighlightsModal")!;
+      const confirmModal = document.getElementById("confirmModal")!;
+
+      // Trigger delete for annotation with a note -> confirmModal opens on top
+      const p1 = w.deleteModalAnnotation(9901, entry.id);
+      const confirmOpen1 = confirmModal.classList.contains("open");
+      const confirmZ = parseInt(getComputedStyle(confirmModal).zIndex || "0", 10);
+      const highlightsZ = parseInt(getComputedStyle(highlightsModal).zIndex || "0", 10);
+
+      // Clicking backdrop closes confirmModal only, keeping readerHighlightsModal open AND resolving the confirm promise
+      confirmModal.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      const confirmClosedOnBackdrop = !confirmModal.classList.contains("open");
+      const highlightsStillOpenOnBackdrop = highlightsModal.classList.contains("open");
+      let p1Resolved = false;
+      p1.then(() => { p1Resolved = true; });
+      await new Promise((r) => setTimeout(r, 50));
+      const p1ResolvedOnBackdrop = p1Resolved;
+      // Clean up dangling promise if bug is present
+      if (!p1ResolvedOnBackdrop) {
+        w.handleConfirmModalCancel();
+        await p1;
+      }
+
+      // Trigger delete again -> press Escape -> closes confirmModal only
+      const p2 = w.deleteModalAnnotation(9901, entry.id);
+      const confirmOpen2 = confirmModal.classList.contains("open");
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const confirmClosedOnEsc = !confirmModal.classList.contains("open");
+      const highlightsStillOpenOnEsc = highlightsModal.classList.contains("open");
+      if (!confirmClosedOnEsc) {
+        w.handleConfirmModalCancel();
+      }
+      await Promise.race([p2, new Promise((r) => setTimeout(r, 200))]);
+
+      // Second Escape closes readerHighlightsModal
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const highlightsClosedOnSecondEsc = !highlightsModal.classList.contains("open");
+      const noteStillIntact = entry.annotations.some((a: any) => a.id === 9901);
+
+      // Restore original state
+      entry.annotations = originalAnns;
+
+      return {
+        confirmOpen1,
+        confirmZ,
+        highlightsZ,
+        confirmClosedOnBackdrop,
+        highlightsStillOpenOnBackdrop,
+        p1Resolved: p1ResolvedOnBackdrop,
+        confirmOpen2,
+        confirmClosedOnEsc,
+        highlightsStillOpenOnEsc,
+        highlightsClosedOnSecondEsc,
+        noteStillIntact,
+      };
+    });
+
+    expect(testResult.confirmOpen1).toBe(true);
+    expect(testResult.confirmZ).toBeGreaterThan(testResult.highlightsZ);
+    expect(testResult.confirmClosedOnBackdrop).toBe(true);
+    expect(testResult.highlightsStillOpenOnBackdrop).toBe(true);
+    expect(testResult.p1Resolved).toBe(true);
+    expect(testResult.confirmOpen2).toBe(true);
+    expect(testResult.confirmClosedOnEsc).toBe(true);
+    expect(testResult.highlightsStillOpenOnEsc).toBe(true);
+    expect(testResult.highlightsClosedOnSecondEsc).toBe(true);
+    expect(testResult.noteStillIntact).toBe(true);
+  });
+
   it("tests single-article and batch tag management modals including partial tag usage, apply-to-all (+), and remove-from-all (x)", async () => {
     const testResult = await page.evaluate(async () => {
       const w = window as any;
@@ -1554,9 +1648,13 @@ describe.skipIf(process.platform === "android" || process.env.SKIP_E2E === "true
     expect(afterEditReload.idbAnn?.text).toBe("Updated offline note");
     expect(afterEditReload.hasBlueMark).toBe(true);
 
-    // Delete annotation while still offline, reload offline, verify deletion persisted
-    await page779.evaluate(async () => {
-      await (window as any).deleteModalAnnotation(9101, 779);
+    // Delete annotation (has a note, so confirm dialog appears) while still offline, reload offline, verify deletion persisted
+    await page779.evaluate(() => {
+      (window as any).deleteModalAnnotation(9101, 779);
+    });
+    await page779.waitForFunction(() => document.getElementById("confirmModal")?.classList.contains("open"));
+    await page779.evaluate(() => {
+      (window as any).handleConfirmModalOk();
     });
     await new Promise((r) => setTimeout(r, 150));
     await page779.reload({ waitUntil: "networkidle0" });

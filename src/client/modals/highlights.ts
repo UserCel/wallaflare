@@ -1,5 +1,6 @@
 import { openModal, closeModal } from "./manager";
 import { showToast } from "../components/toast";
+import { showConfirmDialog } from "./confirm";
 import { escapeHtml } from "../utils/dom";
 import { copyDirectText } from "../utils/clipboard";
 
@@ -186,58 +187,199 @@ export async function scrollToAnnotation(annId: number | string, articleId: numb
   }
 }
 
-export async function deleteModalAnnotation(annId: number | string, articleId: number | null = null): Promise<void> {
-  const targetArticleId = articleId || activeModalHighlightsArticleId;
+interface PendingAnnotationDeletion {
+  timer: any;
+  entryId: number;
+  ann: any;
+  index: number;
+  hasNote: boolean;
+  commit: () => void;
+}
+
+const UNDO_DELETE_TIMEOUT_MS = 5000;
+let pendingAnnotationDeletion: PendingAnnotationDeletion | null = null;
+let flushListenerAttached = false;
+
+export function flushPendingAnnotationDeletion(): void {
+  if (!pendingAnnotationDeletion) return;
+  const pending = pendingAnnotationDeletion;
+  pendingAnnotationDeletion = null;
+  if (pending.timer) {
+    clearTimeout(pending.timer);
+    pending.timer = null;
+  }
+  pending.commit();
+}
+
+function ensureFlushListener(): void {
+  if (flushListenerAttached || typeof window === "undefined") return;
+  flushListenerAttached = true;
+  window.addEventListener("pagehide", flushPendingAnnotationDeletion);
+  window.addEventListener("beforeunload", flushPendingAnnotationDeletion);
+}
+
+export async function deleteAnnotationWithUndo(
+  entryId: number,
+  annId: number | string,
+  options?: {
+    targetAnn?: any;
+    beforeRemove?: () => void;
+    afterRemove?: () => void;
+    afterRestore?: () => void;
+    skipConfirm?: boolean;
+  }
+): Promise<boolean> {
   const w = typeof window !== "undefined" ? (window as any) : {};
   const allEntries = w.allEntries || [];
-  const item = allEntries.find((e: any) => e.id === targetArticleId);
-  if (!item || !item.annotations) return;
+  const item = allEntries.find((e: any) => e.id === entryId);
+  if (!item || !item.annotations) return false;
 
-  const idx = item.annotations.findIndex((a: any) => String(a.id) === String(annId));
-  if (idx === -1) return;
+  const idx = item.annotations.findIndex(
+    (a: any) => (options?.targetAnn && a === options.targetAnn) || String(a.id) === String(annId)
+  );
+  if (idx === -1) return false;
 
   const annToDelete = item.annotations[idx];
-  item.annotations.splice(idx, 1);
-  if (w.activeArticleId === targetArticleId) {
-    if (typeof w.applyAnnotationsToReader === "function") {
-      w.applyAnnotationsToReader(item);
-    }
+  const hasNote = Boolean((annToDelete.text || "").trim().length > 0);
+
+  if (hasNote && !options?.skipConfirm) {
+    const confirmFn = typeof w.showConfirmDialog === "function" ? w.showConfirmDialog : showConfirmDialog;
+    const confirmed = await confirmFn(
+      "Delete Note",
+      "Are you sure you want to delete this highlight and its note?",
+      "Delete",
+      true
+    );
+    if (!confirmed) return false;
+  }
+
+  // Commit any previous pending deletion before starting a new undo window
+  flushPendingAnnotationDeletion();
+
+  // Re-locate index in case annotations array changed while awaiting confirmation
+  const liveEntries = w.allEntries || [];
+  const liveItem = liveEntries.find((e: any) => e.id === entryId);
+  if (!liveItem || !liveItem.annotations) return false;
+  const liveIdx = liveItem.annotations.findIndex(
+    (a: any) => a === annToDelete || String(a.id) === String(annToDelete.id)
+  );
+  if (liveIdx === -1) return false;
+
+  if (options?.beforeRemove) options.beforeRemove();
+
+  liveItem.annotations.splice(liveIdx, 1);
+  if (w.activeArticleId === entryId && typeof w.applyAnnotationsToReader === "function") {
+    w.applyAnnotationsToReader(liveItem);
   }
   if (typeof w.syncLocalEntriesCache === "function") {
-    w.syncLocalEntriesCache(allEntries, w.cachedGlobalTags, w.serverLibraryCounts);
+    w.syncLocalEntriesCache(liveEntries, w.cachedGlobalTags, w.serverLibraryCounts);
   }
-  renderModalHighlightsList();
+  if (options?.afterRemove) options.afterRemove();
   if (typeof w.filterArticles === "function") {
     w.filterArticles(false);
   }
-  showToast("Highlight deleted");
 
-  let realId = annId;
-  if (annToDelete && annToDelete._createPromise) {
-    try {
-      const saved = await annToDelete._createPromise;
-      if (saved && saved.id) realId = saved.id;
-    } catch (e) {}
-  }
-
-  if (realId && String(realId).startsWith("tmp_")) {
-    if (typeof w.enqueueMutation === "function") {
-      w.enqueueMutation("delete_annotation", { id: realId });
+  const commit = async () => {
+    let realId = annToDelete.id ?? annId;
+    if (annToDelete && annToDelete._createPromise) {
+      try {
+        const saved = await annToDelete._createPromise;
+        if (saved && saved.id) realId = saved.id;
+      } catch (e) {}
     }
-    return;
-  }
 
-  if (realId && !String(realId).startsWith("tmp_") && Number(realId) < 1000000000000) {
-    try {
-      const authFetch = w.authFetch || fetch;
-      const res = await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
-      if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
-    } catch (e) {
+    if (realId && String(realId).startsWith("tmp_")) {
       if (typeof w.enqueueMutation === "function") {
         w.enqueueMutation("delete_annotation", { id: realId });
       }
+      return;
     }
-  }
+
+    if (realId && !String(realId).startsWith("tmp_") && Number(realId) < 1000000000000) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        if (typeof w.enqueueMutation === "function") {
+          w.enqueueMutation("delete_annotation", { id: realId });
+        }
+        return;
+      }
+      try {
+        const authFetch = w.authFetch || fetch;
+        const res = await authFetch("/api/annotations/" + realId + ".json", { method: "DELETE" });
+        if (!res || (!res.ok && res.status !== 404)) throw new Error("HTTP " + (res?.status || 0));
+      } catch (e) {
+        if (typeof w.enqueueMutation === "function") {
+          w.enqueueMutation("delete_annotation", { id: realId });
+        }
+      }
+    }
+  };
+
+  const undo = () => {
+    if (!pendingAnnotationDeletion || pendingAnnotationDeletion.ann !== annToDelete) return;
+    const pending = pendingAnnotationDeletion;
+    pendingAnnotationDeletion = null;
+    if (pending.timer) {
+      clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+
+    const currentEntries = w.allEntries || [];
+    const currentItem = currentEntries.find((e: any) => e.id === pending.entryId);
+    if (!currentItem) return;
+    if (!Array.isArray(currentItem.annotations)) currentItem.annotations = [];
+
+    const alreadyPresent = currentItem.annotations.some(
+      (a: any) => a === pending.ann || String(a.id) === String(pending.ann.id)
+    );
+    if (!alreadyPresent) {
+      const insertAt = Math.min(Math.max(0, pending.index), currentItem.annotations.length);
+      currentItem.annotations.splice(insertAt, 0, pending.ann);
+    }
+
+    if (w.activeArticleId === pending.entryId && typeof w.applyAnnotationsToReader === "function") {
+      w.applyAnnotationsToReader(currentItem);
+    }
+    if (typeof w.syncLocalEntriesCache === "function") {
+      w.syncLocalEntriesCache(currentEntries, w.cachedGlobalTags, w.serverLibraryCounts);
+    }
+    if (options?.afterRestore) options.afterRestore();
+    if (typeof w.filterArticles === "function") {
+      w.filterArticles(false);
+    }
+    showToast(pending.hasNote ? "Note restored" : "Highlight restored");
+  };
+
+  ensureFlushListener();
+  const timer = setTimeout(() => {
+    flushPendingAnnotationDeletion();
+  }, UNDO_DELETE_TIMEOUT_MS);
+
+  pendingAnnotationDeletion = {
+    timer,
+    entryId,
+    ann: annToDelete,
+    index: liveIdx,
+    hasNote,
+    commit,
+  };
+
+  showToast(hasNote ? "Note deleted" : "Highlight deleted", UNDO_DELETE_TIMEOUT_MS, UNDO_DELETE_TIMEOUT_MS, {
+    action: {
+      label: "Undo",
+      onClick: undo,
+    },
+  });
+
+  return true;
+}
+
+export async function deleteModalAnnotation(annId: number | string, articleId: number | null = null): Promise<void> {
+  const targetArticleId = articleId || activeModalHighlightsArticleId;
+  if (!targetArticleId) return;
+  await deleteAnnotationWithUndo(targetArticleId, annId, {
+    afterRemove: renderModalHighlightsList,
+    afterRestore: renderModalHighlightsList,
+  });
 }
 
 export function editModalAnnotation(annId: number | string, articleId: number | null = null): void {
@@ -365,6 +507,7 @@ if (typeof window !== "undefined") {
   w.renderModalHighlightsList = renderModalHighlightsList;
   w.scrollToAnnotation = scrollToAnnotation;
   w.deleteModalAnnotation = deleteModalAnnotation;
+  w.flushPendingAnnotationDeletion = flushPendingAnnotationDeletion;
   w.editModalAnnotation = editModalAnnotation;
   w.formatAnnotationReadable = formatAnnotationReadable;
   w.formatAllAnnotationsReadable = formatAllAnnotationsReadable;

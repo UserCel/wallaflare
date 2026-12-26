@@ -22,7 +22,7 @@ export function showConfirmDialog(
     }
     if (btn) {
       btn.textContent = confirmBtnText;
-      btn.className = isDanger ? "btn btn-primary" : "btn btn-primary";
+      btn.className = isDanger ? "btn btn-danger" : "btn btn-primary";
     }
     openModal("confirmModal");
   });
