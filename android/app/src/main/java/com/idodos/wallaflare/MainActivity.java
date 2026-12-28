@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -399,7 +400,7 @@ public class MainActivity extends BridgeActivity {
             try {
                 getBridge().getWebView().setFitsSystemWindows(false);
                 getBridge().getWebView().setOverScrollMode(android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-                getBridge().getWebView().getSettings().setTextZoom(100);
+                lockWebViewTextZoom();
                 getBridge().getWebView().setBackgroundColor(android.graphics.Color.parseColor("#0f172a"));
                 getBridge().getWebView().setHapticFeedbackEnabled(false);
             } catch (Exception ignored) {}
@@ -416,9 +417,24 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    private void lockWebViewTextZoom() {
+        try {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().getSettings().setTextZoom(100);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        lockWebViewTextZoom();
+    }
+
     @Override
     public void onResume() {
         super.onResume();
+        lockWebViewTextZoom();
         checkPendingSavedArticles();
         refreshLibrarySilently();
 

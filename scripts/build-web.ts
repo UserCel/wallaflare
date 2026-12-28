@@ -50,7 +50,7 @@ async function main() {
 
   const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
   const baseVersion = pkgJson.version || '1.0.0';
-  const minNativeVersion = "1.3.5";
+  const minNativeVersion = "1.3.6";
 
   // Compute deterministic content hash from the generated web inputs BEFORE importing dashboard.ts
   // so ota-meta.ts, dashboard.ts (window.WF_BUILD_VERSION), www/index.html, and ota-bundle.ts all match.
