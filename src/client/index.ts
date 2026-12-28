@@ -323,6 +323,21 @@ import {
           document.body.classList.contains('is-reading-mobile')
         );
 
+        const readerOverflowBtns = (mode === 'reader')
+          ? '<button type="button" class="menu-item reader-menu-mobile-only" onclick="' + closeFnName + '; toggleReaderSearchBar();">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>' +
+              '<span>Find in Article</span>' +
+            '</button>' +
+            '<button type="button" class="menu-item reader-menu-mobile-only" onclick="' + closeFnName + '; openSpeedRead();">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>' +
+              '<span>Speed Read (RSVP)</span>' +
+            '</button>' +
+            '<button type="button" class="menu-item reader-menu-bookmark-only" onclick="' + closeFnName + '; jumpToActiveBookmark();">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>' +
+              '<span>Jump to Bookmark</span>' +
+            '</button>'
+          : '';
+
         const focusModeBtn = (mode === 'reader' && !isSinglePane)
           ? '<button type="button" class="menu-item" onclick="' + closeFnName + '; toggleFocusMode();">' +
               '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path></svg>' +
@@ -334,6 +349,7 @@ import {
             escapeHtml(targetItem.title || 'Article') +
           '</div>' +
           readBtn +
+          readerOverflowBtns +
           '<button type="button" class="menu-item" onclick="' + closeFnName + '; toggleStar(' + id + ', ' + isStarred + ');">' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="' + (isStarred ? 'currentColor' : 'none') + '" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>' +
             '<span>' + starLabel + '</span>' +

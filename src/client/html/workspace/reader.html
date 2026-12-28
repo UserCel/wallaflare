@@ -42,10 +42,10 @@
             </div>
 
             <div class="reader-top-bar-group" style="margin-left: auto;">
-              <button class="btn-icon" id="readerFindBtn" onclick="toggleReaderSearchBar()" title="Find in article (Ctrl+F)" aria-label="Find in article">
+              <button class="btn-icon reader-topbar-secondary" id="readerFindBtn" onclick="toggleReaderSearchBar()" title="Find in article (Ctrl+F)" aria-label="Find in article">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
               </button>
-              <button class="btn-icon" id="readerSpeedReadBtn" onclick="openSpeedRead()" title="Speed Read / RSVP (r)" aria-label="Speed Read">
+              <button class="btn-icon reader-topbar-secondary" id="readerSpeedReadBtn" onclick="openSpeedRead()" title="Speed Read / RSVP (r)" aria-label="Speed Read">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
               </button>
               <button class="btn-icon" id="readerAppearanceBtn" onclick="toggleReaderAppearancePopover(event)" title="Typography &amp; Theme (Aa)" aria-label="Typography and Theme">
@@ -55,7 +55,7 @@
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                 <span id="readerHighlightsBadgeMobile" style="position: absolute; top: -2px; right: -2px; background: var(--accent); color: #fff; font-size: 0.65rem; font-weight: 700; border-radius: 10px; min-width: 16px; height: 16px; display: none; align-items: center; justify-content: center; padding: 0 3px;">0</span>
               </button>
-              <button class="btn-icon" id="readerBookmarkBtn" onclick="jumpToActiveBookmark()" title="No bookmark set. Select text to bookmark" aria-label="Bookmark">
+              <button class="btn-icon reader-topbar-bookmark" id="readerBookmarkBtn" onclick="jumpToActiveBookmark()" title="No bookmark set. Select text to bookmark" aria-label="Bookmark">
                 <svg width="17" height="17" id="readerBookmarkIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
               </button>
               <button class="btn-icon" id="readerStarBtn" onclick="toggleActiveStar()" title="Toggle Star (s)" aria-label="Toggle Star">
@@ -64,7 +64,7 @@
               <button class="btn-icon" id="readerArchiveBtn" onclick="toggleActiveArchive()" title="Toggle Archive (e)" aria-label="Toggle Archive">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>
               </button>
-              <button class="btn-icon" onclick="openTagModal(activeArticleId)" title="Edit Tags" aria-label="Edit Tags">
+              <button class="btn-icon reader-topbar-secondary" onclick="openTagModal(activeArticleId)" title="Edit Tags" aria-label="Edit Tags">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line></svg>
               </button>
               
@@ -72,30 +72,8 @@
                 <button class="btn-icon" id="readerMoreMenuBtn" onclick="toggleReaderMoreMenu(event)" title="More Actions" aria-label="More Actions">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1.5"></circle><circle cx="12" cy="5" r="1.5"></circle><circle cx="12" cy="19" r="1.5"></circle></svg>
                 </button>
-                <div class="card-dropdown-menu" id="readerMoreMenuDropdown" onclick="event.stopPropagation()" style="position: absolute; top: calc(100% + 6px); bottom: auto !important; right: 0; left: auto; min-width: 205px;">
-                  <button class="menu-item" onclick="closeReaderMoreMenu(); openSpeedRead();">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-                    <span>Speed Read (RSVP)</span>
-                  </button>
-                  <div class="menu-divider"></div>
-                  <div class="menu-item-expandable" id="readerExportWrap">
-                    <button class="menu-item menu-item-parent" onclick="event.stopPropagation(); toggleReaderExportSubmenu()">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                      <span>Export</span>
-                      <svg class="chevron-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    </button>
-                    <div class="menu-sub-items" id="readerExportSub">
-                      <button class="menu-item menu-sub-item" onclick="closeReaderMoreMenu(); downloadActiveEpub();"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg><span>EPUB (.epub)</span></button>
-                      <button class="menu-item menu-sub-item" onclick="closeReaderMoreMenu(); exportActiveMarkdown();"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg><span>Markdown (.md)</span></button>
-                      <button class="menu-item menu-sub-item" onclick="closeReaderMoreMenu(); exportActivePdf();"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"></path><polyline points="14 2 14 8 20 8"></polyline><path d="M8 13h3a1.5 1.5 0 0 0 0-3H8v6"></path><path d="M14 10v6"></path></svg><span>PDF (.pdf)</span></button>
-                    </div>
-                  </div>
-                  <button class="menu-item" id="readerRefetchMenuItem" onclick="closeReaderMoreMenu(); refetchActiveArticleContent();"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg><span>Re-fetch Content</span></button>
-                  <button class="menu-item" id="readerOpenOriginalMenuItem" onclick="closeReaderMoreMenu(); openActiveOriginalLink();"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg><span>Open Original Link</span></button>
-                  <button class="menu-item" onclick="closeReaderMoreMenu(); openEditTitleModal(activeArticleId);"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg><span>Edit Title</span></button>
-                  <div class="menu-divider"></div>
-                  <button class="menu-item menu-item-danger" onclick="closeReaderMoreMenu(); deleteActiveArticle();"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg><span>Delete Article</span></button>
-                </div>
+                <!-- Populated dynamically at runtime by toggleReaderMoreMenu() -> generateUnifiedArticleMenuHtml({ mode: 'reader' }) -->
+                <div class="card-dropdown-menu" id="readerMoreMenuDropdown" onclick="event.stopPropagation()" style="position: absolute; top: calc(100% + 6px); bottom: auto !important; right: 0; left: auto; min-width: 205px;"></div>
               </div>
             </div>
           </div>

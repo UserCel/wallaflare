@@ -218,6 +218,10 @@ When preparing a release or bumping versions, update the corresponding files bel
    - **NEVER** add new features, UI logic, or modals directly into the monolithic `src/client/index.ts`.
    - All new features, modals, tools, reader components, or sync handlers must be authored as modular, dedicated TypeScript modules under `src/client/` (e.g. `src/client/reader/`, `src/client/modals/`, `src/client/components/`, `src/client/sync/`, or `src/client/storage/`) with clear interfaces and unit test coverage.
    - `src/client/index.ts` serves solely as the composition root, wiring dependencies and exporting public window symbols for backward compatibility. Whenever extracting an existing component, always remove the extracted code from `index.ts` to prevent stale, duplicated implementations.
+12. **Rule 12: Dynamic Reader Overflow Menu (`#readerMoreMenuDropdown`)**:
+   - `#readerMoreMenuDropdown` in `src/client/html/workspace/reader.html` is intentionally empty and is populated dynamically at runtime by `toggleReaderMoreMenu()` via `generateUnifiedArticleMenuHtml({ mode: 'reader' })`. Never assume static markup inside `#readerMoreMenuDropdown` represents the live menu.
+   - **Live implementation note**: The active `generateUnifiedArticleMenuHtml()` is currently defined inline in `src/client/index.ts` (not imported from `src/client/menus/article-menu.ts`, which is out of sync). Always verify which definition is wired before modifying article/reader menu items.
+   - Any reader topbar action hidden responsively on narrow screens (`.reader-topbar-secondary` below `640px`, `.reader-topbar-bookmark` below `420px`) must have a matching labeled item in `generateUnifiedArticleMenuHtml()` for `mode === 'reader'` (`.reader-menu-mobile-only` / `.reader-menu-bookmark-only`) so every action remains reachable on mobile without pushing the More button off-screen.
 
 ---
 
